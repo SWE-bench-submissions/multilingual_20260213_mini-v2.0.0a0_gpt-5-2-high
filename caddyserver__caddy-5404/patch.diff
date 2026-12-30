@@ -1,0 +1,81 @@
+diff --git a/caddyconfig/caddyfile/lexer.go b/caddyconfig/caddyfile/lexer.go
+index ba8b8798..dacabf2a 100644
+--- a/caddyconfig/caddyfile/lexer.go
++++ b/caddyconfig/caddyfile/lexer.go
+@@ -284,34 +284,65 @@ func (l *lexer) next() (bool, error) {
+ // and processes the text to strip leading whitespace, returning the final
+ // value without the leading whitespace.
+ func (l *lexer) finalizeHeredoc(val []rune, marker string) ([]rune, error) {
+-	// find the last newline of the heredoc, which is where the contents end
+-	lastNewline := strings.LastIndex(string(val), "\n")
++	// NOTE: Be careful not to mix byte indices (from strings functions) with rune
++	// indices (for slicing []rune). Heredoc contents can contain arbitrary UTF-8,
++	// so we do all indexing on the rune slice directly.
++
++	markerLen := len([]rune(marker))
++	if markerLen == 0 {
++		return nil, fmt.Errorf("heredoc marker must not be empty")
++	}
++	if markerLen > len(val) {
++		return nil, fmt.Errorf("malformed heredoc <<%s on line #%d", marker, l.line+l.skippedLines)
++	}
++	markerStart := len(val) - markerLen
++
++	// Find the last newline in the heredoc contents (not including the marker).
++	// If there is no newline, contentEnd will be 0.
++	lastNewline := -1
++	for i := markerStart - 1; i >= 0; i-- {
++		if val[i] == '\n' {
++			lastNewline = i
++			break
++		}
++	}
++	contentEnd := lastNewline + 1
++	if contentEnd < 0 {
++		contentEnd = 0
++	}
++	if markerStart < contentEnd {
++		return nil, fmt.Errorf("malformed heredoc <<%s on line #%d", marker, l.line+l.skippedLines)
++	}
+ 
+ 	// collapse the content, then split into separate lines
+-	lines := strings.Split(string(val[:lastNewline+1]), "\n")
++	lines := strings.Split(string(val[:contentEnd]), "\n")
+ 
+ 	// figure out how much whitespace we need to strip from the front of every line
+ 	// by getting the string that precedes the marker, on the last line
+-	paddingToStrip := string(val[lastNewline+1 : len(val)-len(marker)])
++	paddingRunes := val[contentEnd:markerStart]
++	for _, r := range paddingRunes {
++		if r != ' ' && r != '\t' && r != '\r' {
++			return nil, fmt.Errorf("invalid character %q before closing marker of heredoc <<%s on line #%d; only whitespace is allowed", r, marker, l.line+l.skippedLines)
++		}
++	}
++	paddingToStrip := string(paddingRunes)
+ 
+ 	// iterate over each line and strip the whitespace from the front
+-	var out string
++	var out strings.Builder
+ 	for lineNum, lineText := range lines[:len(lines)-1] {
+-		// find an exact match for the padding
+-		index := strings.Index(lineText, paddingToStrip)
+-
+ 		// if the padding doesn't match exactly at the start then we can't safely strip
+-		if index != 0 {
++		if !strings.HasPrefix(lineText, paddingToStrip) {
+ 			return nil, fmt.Errorf("mismatched leading whitespace in heredoc <<%s on line #%d [%s], expected whitespace [%s] to match the closing marker", marker, l.line+lineNum+1, lineText, paddingToStrip)
+ 		}
+ 
+ 		// strip, then append the line, with the newline, to the output.
+ 		// also removes all "\r" because Windows.
+-		out += strings.ReplaceAll(lineText[len(paddingToStrip):]+"\n", "\r", "")
++		strippedLine := strings.TrimPrefix(lineText, paddingToStrip)
++		out.WriteString(strings.ReplaceAll(strippedLine+"\n", "\r", ""))
+ 	}
+ 
+ 	// return the final value
+-	return []rune(out), nil
++	return []rune(out.String()), nil
+ }
+ 
+ // originalFile gets original filename before import modification.

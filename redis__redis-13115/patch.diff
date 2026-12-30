@@ -1,0 +1,38 @@
+diff --git a/src/script_lua.c b/src/script_lua.c
+index eca21d60c..def016947 100644
+--- a/src/script_lua.c
++++ b/src/script_lua.c
+@@ -813,14 +813,29 @@ static robj **luaArgsToRedisArgv(lua_State *lua, int *argc, int *argv_len) {
+     for (j = 0; j < *argc; j++) {
+         char *obj_s;
+         size_t obj_len;
+-        char dbuf[64];
++        char dbuf[MAX_D2STRING_CHARS];
+ 
+         if (lua_type(lua,j+1) == LUA_TNUMBER) {
+             /* We can't use lua_tolstring() for number -> string conversion
+-             * since Lua uses a format specifier that loses precision. */
++             * since Lua uses a format specifier that loses precision.
++             *
++             * Use d2string() so we always produce a representation that is:
++             * 1) accurate (round-trippable via strtod where applicable), and
++             * 2) for integer-valued doubles, uses plain base-10 digits (no
++             *    scientific notation), so commands like INCRBY/HINCRBY accept
++             *    the argument.
++             */
+             lua_Number num = lua_tonumber(lua,j+1);
+-            obj_len = fpconv_dtoa((double)num, dbuf);
+-            dbuf[obj_len] = '\0';
++            int numlen = d2string(dbuf, sizeof(dbuf), (double)num);
++            if (numlen <= 0) {
++                /* Should never happen given our buffer size, but keep a safe
++                 * fallback.
++                 */
++                obj_len = fpconv_dtoa((double)num, dbuf);
++                dbuf[obj_len] = '\0';
++            } else {
++                obj_len = (size_t)numlen;
++            }
+             obj_s = dbuf;
+         } else {
+             obj_s = (char*)lua_tolstring(lua,j+1,&obj_len);

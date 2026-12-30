@@ -1,0 +1,97 @@
+diff --git a/crates/nu-cli/src/repl.rs b/crates/nu-cli/src/repl.rs
+index 29c2f6273..43be1cc4f 100644
+--- a/crates/nu-cli/src/repl.rs
++++ b/crates/nu-cli/src/repl.rs
+@@ -38,7 +38,6 @@ use reedline::{
+     HistorySessionId, Reedline, SqliteBackedHistory, Vi,
+ };
+ use std::{
+-    collections::HashMap,
+     env::temp_dir,
+     io::{self, IsTerminal, Write},
+     panic::{catch_unwind, AssertUnwindSafe},
+@@ -447,11 +446,21 @@ fn loop_iteration(ctx: LoopContext) -> (bool, Stack, Reedline) {
+ 
+     line_editor = if let Ok((cmd, args)) = buffer_editor {
+         let mut command = std::process::Command::new(cmd);
+-        let envs = env_to_strings(engine_state, &stack_arc).unwrap_or_else(|e| {
+-            warn!("Couldn't convert environment variable values to strings: {e}");
+-            HashMap::default()
+-        });
+-        command.args(args).envs(envs);
++
++        // If we can get Nushell's environment successfully, clear the inherited environment
++        // so that hidden variables don't leak to the editor process.
++        match env_to_strings(engine_state, &stack_arc) {
++            Ok(envs) => {
++                command.env_clear();
++                command.args(args).envs(envs);
++            }
++            Err(e) => {
++                warn!("Couldn't convert environment variable values to strings: {e}");
++                // Fall back to inheriting the current process environment.
++                command.args(args);
++            }
++        }
++
+         line_editor.with_buffer_editor(command, temp_file.to_path_buf())
+     } else {
+         line_editor
+diff --git a/crates/nu-command/src/filesystem/start.rs b/crates/nu-command/src/filesystem/start.rs
+index 87aa34cf7..3b9752f30 100644
+--- a/crates/nu-command/src/filesystem/start.rs
++++ b/crates/nu-command/src/filesystem/start.rs
+@@ -144,6 +144,10 @@ fn try_commands(
+ ) -> Result<(), ShellError> {
+     let env_vars_str = env_to_strings(engine_state, stack)?;
+     let cmd_run_result = commands.into_iter().map(|mut cmd| {
++        // Ensure the spawned process doesn't inherit any environment variables that are hidden
++        // from Nushell's current environment.
++        cmd.env_clear();
++
+         let status = cmd
+             .envs(&env_vars_str)
+             .stdin(Stdio::null())
+diff --git a/crates/nu-command/src/system/exec.rs b/crates/nu-command/src/system/exec.rs
+index 21c98f121..4f8851f43 100644
+--- a/crates/nu-command/src/system/exec.rs
++++ b/crates/nu-command/src/system/exec.rs
+@@ -67,6 +67,9 @@ fn exec(
+     let cwd = current_dir(engine_state, stack)?;
+     let mut command = external_command.spawn_simple_command(&cwd.to_string_lossy())?;
+     command.current_dir(cwd);
++
++    // Ensure the new process doesn't inherit hidden variables.
++    command.env_clear();
+     command.envs(external_command.env_vars);
+ 
+     // this either replaces our process and should not return,
+diff --git a/crates/nu-command/src/system/run_external.rs b/crates/nu-command/src/system/run_external.rs
+index 2941d80de..3b0d91936 100644
+--- a/crates/nu-command/src/system/run_external.rs
++++ b/crates/nu-command/src/system/run_external.rs
+@@ -492,6 +492,11 @@ impl ExternalCommand {
+             });
+         };
+ 
++        // Ensure child processes reflect Nushell's current environment exactly.
++        //
++        // Without clearing, a child process would inherit the parent process environment
++        // (including variables hidden via `hide-env`), and `envs()` would only override/add.
++        process.env_clear();
+         process.envs(&self.env_vars);
+ 
+         // If the external is not the last command, its output will get piped
+diff --git a/crates/nu-plugin-engine/src/persistent.rs b/crates/nu-plugin-engine/src/persistent.rs
+index 5f01c70ca..632cc47fa 100644
+--- a/crates/nu-plugin-engine/src/persistent.rs
++++ b/crates/nu-plugin-engine/src/persistent.rs
+@@ -151,6 +151,8 @@ impl PersistentPlugin {
+ 
+         // We need the current environment variables for `python` based plugins
+         // Or we'll likely have a problem when a plugin is implemented in a virtual Python environment.
++        // Clear first so that hidden variables don't leak into the plugin process.
++        plugin_cmd.env_clear();
+         plugin_cmd.envs(envs);
+ 
+         let program_name = plugin_cmd.get_program().to_os_string().into_string();

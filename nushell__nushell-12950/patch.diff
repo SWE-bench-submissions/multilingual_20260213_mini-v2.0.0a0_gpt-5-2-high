@@ -1,0 +1,20 @@
+diff --git a/crates/nu-command/src/system/run_external.rs b/crates/nu-command/src/system/run_external.rs
+index 15bf6ebfd..744a11449 100644
+--- a/crates/nu-command/src/system/run_external.rs
++++ b/crates/nu-command/src/system/run_external.rs
+@@ -313,7 +313,14 @@ fn expand_glob(arg: &str, cwd: &Path, span: Span) -> Result<Vec<String>, ShellEr
+         })?;
+         // Strip PWD from the resulting paths if possible.
+         let path_stripped = path.strip_prefix(cwd).unwrap_or(&path);
+-        let path_string = path_stripped.to_string_lossy().to_string();
++        // If the resulting path is the current working directory, `strip_prefix` will produce an
++        // empty path. Passing an empty string to an external command can have unintended
++        // consequences (e.g. `git add .` would become `git add ""`).
++        let path_string = if path_stripped.as_os_str().is_empty() {
++            ".".to_string()
++        } else {
++            path_stripped.to_string_lossy().to_string()
++        };
+         result.push(path_string);
+     }
+ 

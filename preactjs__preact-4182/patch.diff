@@ -1,0 +1,35 @@
+diff --git a/src/diff/index.js b/src/diff/index.js
+index a76c1f62..5fe86081 100644
+--- a/src/diff/index.js
++++ b/src/diff/index.js
+@@ -264,13 +264,29 @@ export function diff(
+ 			}
+ 		} catch (e) {
+ 			newVNode._original = null;
+-			// if hydrating or creating initial tree, bailout preserves DOM:
++			// If a component throws during an update, preserve the last rendered
++			// DOM & children so the tree remains consistent until an error boundary
++			// can render its fallback.
++			//
++			// Without this, parent components can end up with `_dom`/`base` pointers
++			// cleared to `undefined` which may cause the next successful render to
++			// insert new DOM nodes without removing the old ones (e.g. duplicate list
++			// items when `useErrorBoundary` triggers a rerender).
+ 			if (isHydrating || excessDomChildren != null) {
+ 				newVNode._dom = oldDom;
+ 				newVNode._hydrating = !!isHydrating;
+ 				excessDomChildren[excessDomChildren.indexOf(oldDom)] = null;
+ 				// ^ could possibly be simplified to:
+ 				// excessDomChildren.length = 0;
++			} else {
++				newVNode._dom = oldVNode._dom;
++				newVNode._children = oldVNode._children;
++				newVNode._nextDom = oldVNode._nextDom;
++				if (newVNode._children) {
++					newVNode._children.forEach(vnode => {
++						if (vnode) vnode._parent = newVNode;
++					});
++				}
+ 			}
+ 			options._catchError(e, newVNode, oldVNode);
+ 		}

@@ -1,0 +1,42 @@
+diff --git a/src/Carbon/FactoryImmutable.php b/src/Carbon/FactoryImmutable.php
+index 715f5e78..3acf1b79 100644
+--- a/src/Carbon/FactoryImmutable.php
++++ b/src/Carbon/FactoryImmutable.php
+@@ -13,6 +13,23 @@ namespace Carbon;
+ 
+ use Closure;
+ 
++if (!interface_exists('Psr\Clock\ClockInterface')) {
++    /**
++     * @internal
++     *
++     * Minimal fallback for psr/clock so Carbon\FactoryImmutable can safely implement
++     * Psr\Clock\ClockInterface without requiring an explicit dependency.
++     *
++     * It is only declared if the PSR interface is not already available.
++     */
++    interface PsrClockInterface
++    {
++        public function now(): \DateTimeImmutable;
++    }
++
++    class_alias(PsrClockInterface::class, 'Psr\Clock\ClockInterface');
++}
++
+ /**
+  * A factory to generate CarbonImmutable instances with common settings.
+  *
+@@ -237,7 +254,12 @@ use Closure;
+  *
+  * </autodoc>
+  */
+-class FactoryImmutable extends Factory
++class FactoryImmutable extends Factory implements \Psr\Clock\ClockInterface
+ {
+     protected $className = CarbonImmutable::class;
++
++    public function now($tz = null): \DateTimeImmutable
++    {
++        return $this->__call('now', \func_get_args());
++    }
+ }

@@ -1,0 +1,204 @@
+2026-02-12 17:37:11,448 - INFO - Creating container for micropython__micropython-10095...
+2026-02-12 17:37:18,281 - INFO - Container for micropython__micropython-10095 created: 18830f3322fb4b176029b0014c53400a8e15051eda1063d3ed71d907d42d84c7
+2026-02-12 17:37:18,750 - INFO - Container for micropython__micropython-10095 started: 18830f3322fb4b176029b0014c53400a8e15051eda1063d3ed71d907d42d84c7
+2026-02-12 17:37:18,751 - INFO - Intermediate patch for micropython__micropython-10095 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/micropython__micropython-10095/patch.diff, now applying to container...
+2026-02-12 17:37:18,854 - INFO - >>>>> Applied Patch:
+Checking patch py/runtime.c...
+Applied patch py/runtime.c cleanly.
+
+2026-02-12 17:37:19,520 - INFO - Git diff before:
+diff --git a/mpy-cross/main.c b/mpy-cross/main.c
+index fd326439f..23d818ea7 100644
+--- a/mpy-cross/main.c
++++ b/mpy-cross/main.c
+@@ -334,7 +334,7 @@ int main(int argc, char **argv) {
+     return main_(argc, argv);
+ }
+ 
+-uint mp_import_stat(const char *path) {
++mp_import_stat_t mp_import_stat(const char *path) {
+     (void)path;
+     return MP_IMPORT_STAT_NO_EXIST;
+ }
+diff --git a/py/runtime.c b/py/runtime.c
+index 23fae6041..2db0203b4 100644
+--- a/py/runtime.c
++++ b/py/runtime.c
+@@ -844,6 +844,17 @@ void mp_call_prepare_args_n_kw_var(bool have_self, size_t n_args_n_kw, const mp_
+     }
+ 
+     // Copy the kw args.
++    // Per CPython semantics, it's an error for the same keyword to be provided
++    // more than once (including via multiple ** expansions).
++    mp_obj_t duplicate_kw_key = MP_OBJ_NULL;
++    #define CHECK_DUPLICATE_KW(key) do { \
++        for (size_t k = pos_args_len; k < args2_len; k += 2) { \
++            if (args2[k] == (key)) { \
++                duplicate_kw_key = (key); \
++                goto duplicate_kw_error; \
++            } \
++        } \
++    } while (0)
+     for (size_t i = 0; i < n_kw; i++) {
+         mp_obj_t kw_key = args[n_args + i * 2];
+         mp_obj_t kw_value = args[n_args + i * 2 + 1];
+@@ -861,6 +872,7 @@ void mp_call_prepare_args_n_kw_var(bool have_self, size_t n_args_n_kw, const mp_
+                         if (!mp_obj_is_qstr(key)) {
+                             key = mp_obj_str_intern_checked(key);
+                         }
++                        CHECK_DUPLICATE_KW(key);
+                         args2[args2_len++] = key;
+                         args2[args2_len++] = map->table[j].value;
+                     }
+@@ -889,6 +901,10 @@ void mp_call_prepare_args_n_kw_var(bool have_self, size_t n_args_n_kw, const mp_
+                         key = mp_obj_str_intern_checked(key);
+                     }
+ 
++                    // If the key already exists (from a previous keyword or a previous
++                    // ** expansion) then raise a TypeError before looking up the value.
++                    CHECK_DUPLICATE_KW(key);
++
+                     // get the value corresponding to the key
+                     mp_load_method(kw_value, MP_QSTR___getitem__, dest);
+                     dest[2] = key;
+@@ -902,16 +918,28 @@ void mp_call_prepare_args_n_kw_var(bool have_self, size_t n_args_n_kw, const mp_
+         } else {
+             // normal kwarg
+             assert(args2_len + 2 <= args2_alloc);
++            CHECK_DUPLICATE_KW(kw_key);
+             args2[args2_len++] = kw_key;
+             args2[args2_len++] = kw_value;
+         }
+     }
+ 
++
++    #undef CHECK_DUPLICATE_KW
++
+     out_args->fun = fun;
+     out_args->args = args2;
+     out_args->n_args = pos_args_len;
+     out_args->n_kw = (args2_len - pos_args_len) / 2;
+     out_args->n_alloc = args2_alloc;
++    return;
++
++duplicate_kw_error:
++    mp_nonlocal_free(args2, args2_alloc * sizeof(mp_obj_t));
++    mp_raise_msg_varg(&mp_type_TypeError,
++        MP_ERROR_TEXT("function got multiple values for argument '%q'"),
++        MP_OBJ_QSTR_VALUE(duplicate_kw_key));
++
+ }
+ 
+ mp_obj_t mp_call_method_n_kw_var(bool have_self, size_t n_args_n_kw, const mp_obj_t *args) {
+2026-02-12 17:37:19,520 - INFO - Eval script for micropython__micropython-10095 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/micropython__micropython-10095/eval.sh; copying to container...
+2026-02-12 17:37:30,175 - INFO - Test runtime: 10.62 seconds
+2026-02-12 17:37:30,176 - INFO - Test output for micropython__micropython-10095 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/micropython__micropython-10095/test_output.txt
+2026-02-12 17:37:30,232 - INFO - Git diff after:
+diff --git a/mpy-cross/main.c b/mpy-cross/main.c
+index fd326439f..23d818ea7 100644
+--- a/mpy-cross/main.c
++++ b/mpy-cross/main.c
+@@ -334,7 +334,7 @@ int main(int argc, char **argv) {
+     return main_(argc, argv);
+ }
+ 
+-uint mp_import_stat(const char *path) {
++mp_import_stat_t mp_import_stat(const char *path) {
+     (void)path;
+     return MP_IMPORT_STAT_NO_EXIST;
+ }
+diff --git a/py/runtime.c b/py/runtime.c
+index 23fae6041..2db0203b4 100644
+--- a/py/runtime.c
++++ b/py/runtime.c
+@@ -844,6 +844,17 @@ void mp_call_prepare_args_n_kw_var(bool have_self, size_t n_args_n_kw, const mp_
+     }
+ 
+     // Copy the kw args.
++    // Per CPython semantics, it's an error for the same keyword to be provided
++    // more than once (including via multiple ** expansions).
++    mp_obj_t duplicate_kw_key = MP_OBJ_NULL;
++    #define CHECK_DUPLICATE_KW(key) do { \
++        for (size_t k = pos_args_len; k < args2_len; k += 2) { \
++            if (args2[k] == (key)) { \
++                duplicate_kw_key = (key); \
++                goto duplicate_kw_error; \
++            } \
++        } \
++    } while (0)
+     for (size_t i = 0; i < n_kw; i++) {
+         mp_obj_t kw_key = args[n_args + i * 2];
+         mp_obj_t kw_value = args[n_args + i * 2 + 1];
+@@ -861,6 +872,7 @@ void mp_call_prepare_args_n_kw_var(bool have_self, size_t n_args_n_kw, const mp_
+                         if (!mp_obj_is_qstr(key)) {
+                             key = mp_obj_str_intern_checked(key);
+                         }
++                        CHECK_DUPLICATE_KW(key);
+                         args2[args2_len++] = key;
+                         args2[args2_len++] = map->table[j].value;
+                     }
+@@ -889,6 +901,10 @@ void mp_call_prepare_args_n_kw_var(bool have_self, size_t n_args_n_kw, const mp_
+                         key = mp_obj_str_intern_checked(key);
+                     }
+ 
++                    // If the key already exists (from a previous keyword or a previous
++                    // ** expansion) then raise a TypeError before looking up the value.
++                    CHECK_DUPLICATE_KW(key);
++
+                     // get the value corresponding to the key
+                     mp_load_method(kw_value, MP_QSTR___getitem__, dest);
+                     dest[2] = key;
+@@ -902,16 +918,28 @@ void mp_call_prepare_args_n_kw_var(bool have_self, size_t n_args_n_kw, const mp_
+         } else {
+             // normal kwarg
+             assert(args2_len + 2 <= args2_alloc);
++            CHECK_DUPLICATE_KW(kw_key);
+             args2[args2_len++] = kw_key;
+             args2[args2_len++] = kw_value;
+         }
+     }
+ 
++
++    #undef CHECK_DUPLICATE_KW
++
+     out_args->fun = fun;
+     out_args->args = args2;
+     out_args->n_args = pos_args_len;
+     out_args->n_kw = (args2_len - pos_args_len) / 2;
+     out_args->n_alloc = args2_alloc;
++    return;
++
++duplicate_kw_error:
++    mp_nonlocal_free(args2, args2_alloc * sizeof(mp_obj_t));
++    mp_raise_msg_varg(&mp_type_TypeError,
++        MP_ERROR_TEXT("function got multiple values for argument '%q'"),
++        MP_OBJ_QSTR_VALUE(duplicate_kw_key));
++
+ }
+ 
+ mp_obj_t mp_call_method_n_kw_var(bool have_self, size_t n_args_n_kw, const mp_obj_t *args) {
+diff --git a/tests/basics/fun_calldblstar.py b/tests/basics/fun_calldblstar.py
+index 4a503698f..0308f42bd 100644
+--- a/tests/basics/fun_calldblstar.py
++++ b/tests/basics/fun_calldblstar.py
+@@ -20,3 +20,13 @@ class A:
+ a = A()
+ a.f(1, **{'b':2})
+ a.f(1, **{'b':val for val in range(1)})
++
++# test for duplicate keys in **kwargs not allowed
++
++def f1(**kwargs):
++    print(kwargs)
++
++try:
++    f1(**{'a': 1, 'b': 2}, **{'b': 3, 'c': 4})
++except TypeError:
++    print('TypeError')
+2026-02-12 17:37:30,232 - INFO - Git diff changed after running eval script
+2026-02-12 17:37:30,232 - INFO - Grading answer for micropython__micropython-10095...
+2026-02-12 17:37:30,233 - INFO - report: {'micropython__micropython-10095': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['basics/fun_calldblstar.py'], 'failure': []}, 'PASS_TO_PASS': {'success': ['basics/fun_defargs.py', 'basics/fun1.py', 'basics/fun_defargs2.py', 'basics/fun2.py', 'basics/fun_error.py', 'basics/fun3.py', 'basics/fun_error2.py', 'basics/fun_annotations.py', 'basics/fun_globals.py', 'basics/fun_kwargs.py', 'basics/fun_calldblstar2.py', 'basics/fun_kwonly.py', 'basics/fun_calldblstar3.py', 'basics/fun_kwonlydef.py', 'basics/fun_calldblstar4.py', 'basics/fun_kwvarargs.py', 'basics/fun_callstar.py', 'basics/fun_largestate.py', 'basics/fun_callstardblstar.py', 'basics/fun_name.py', 'basics/fun_str.py', 'basics/fun_varargs.py'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for micropython__micropython-10095: resolved: True
+2026-02-12 17:37:30,233 - INFO - Attempting to stop container sweb.eval.micropython__micropython-10095.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:37:48,125 - INFO - Attempting to remove container sweb.eval.micropython__micropython-10095.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:37:51,135 - INFO - Container sweb.eval.micropython__micropython-10095.mini-v2-final-gpt-5-2-high removed.

@@ -1,0 +1,203 @@
+2026-02-12 16:29:30,129 - INFO - Creating container for apache__lucene-12022...
+2026-02-12 16:30:11,517 - INFO - Container for apache__lucene-12022 created: bc44d06c53070a5748e9226c776604851a8507a9668e75c48dc33e605f1622a7
+2026-02-12 16:30:27,266 - INFO - Container for apache__lucene-12022 started: bc44d06c53070a5748e9226c776604851a8507a9668e75c48dc33e605f1622a7
+2026-02-12 16:30:27,266 - INFO - Intermediate patch for apache__lucene-12022 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/apache__lucene-12022/patch.diff, now applying to container...
+2026-02-12 16:31:24,846 - INFO - >>>>> Applied Patch:
+Checking patch lucene/core/src/java/org/apache/lucene/document/ShapeField.java...
+Applied patch lucene/core/src/java/org/apache/lucene/document/ShapeField.java cleanly.
+
+2026-02-12 16:31:32,443 - INFO - Git diff before:
+diff --git a/gradle/testing/defaults-tests.gradle b/gradle/testing/defaults-tests.gradle
+index 6324800e213..09f0033fc97 100644
+--- a/gradle/testing/defaults-tests.gradle
++++ b/gradle/testing/defaults-tests.gradle
+@@ -159,15 +159,40 @@ allprojects {
+       reports.html.required = false
+ 
+       // Set up logging.
+-      testLogging {
+-        events TestLogEvent.FAILED
+-        exceptionFormat TestExceptionFormat.FULL
+-        showExceptions true
+-        showCauses true
+-        showStackTraces true
+-        stackTraceFilters.clear()
+-        showStandardStreams false
++testLogging {
++  showStandardStreams = true
++  // set options for log level LIFECYCLE
++  events TestLogEvent.FAILED,
++         TestLogEvent.PASSED,
++         TestLogEvent.SKIPPED,
++         TestLogEvent.STANDARD_OUT
++  exceptionFormat TestExceptionFormat.FULL
++  showExceptions true
++  showCauses true
++  showStackTraces true
++
++  // set options for log level DEBUG and INFO
++  debug {
++      events TestLogEvent.STARTED,
++             TestLogEvent.FAILED,
++             TestLogEvent.PASSED,
++             TestLogEvent.SKIPPED,
++             TestLogEvent.STANDARD_ERROR,
++             TestLogEvent.STANDARD_OUT
++      exceptionFormat TestExceptionFormat.FULL
++  }
++  info.events = debug.events
++  info.exceptionFormat = debug.exceptionFormat
++
++  afterSuite { desc, result ->
++      if (!desc.parent) { // will match the outermost suite
++          def output = "Results: ${result.resultType} (${result.testCount} tests, ${result.successfulTestCount} passed, ${result.failedTestCount} failed, ${result.skippedTestCount} skipped)"
++          def startItem = '|  ', endItem = '  |'
++          def repeatLength = startItem.length() + output.length() + endItem.length()
++          println('\n' + ('-' * repeatLength) + '\n' + startItem + output + endItem + '\n' + ('-' * repeatLength))
+       }
++  }
++}
+ 
+       // Disable automatic test class detection, rely on class names only. This is needed for testing
+       // against JDKs where the bytecode is unparseable by Gradle, for example.
+diff --git a/lucene/core/src/java/org/apache/lucene/document/ShapeField.java b/lucene/core/src/java/org/apache/lucene/document/ShapeField.java
+index bd85a5771fc..0ce55289880 100644
+--- a/lucene/core/src/java/org/apache/lucene/document/ShapeField.java
++++ b/lucene/core/src/java/org/apache/lucene/document/ShapeField.java
+@@ -376,6 +376,13 @@ public final class ShapeField {
+       if (triangle.aX == triangle.cX && triangle.aY == triangle.cY) {
+         triangle.type = DecodedTriangle.TYPE.POINT;
+       } else {
++        // a == b != c : AB collapses to a point, leaving a single segment AC.
++        // The retained segment corresponds to the original BC and CA edges, so the "edge from
++        // shape" information must be derived from those edges rather than from the collapsed AB.
++        final boolean edgeFromShape = triangle.bc || triangle.ca;
++        triangle.ab = edgeFromShape;
++        triangle.bc = edgeFromShape;
++        triangle.ca = edgeFromShape;
+         triangle.bX = triangle.cX;
+         triangle.bY = triangle.cY;
+         triangle.cX = triangle.aX;
+@@ -383,8 +390,20 @@ public final class ShapeField {
+         triangle.type = DecodedTriangle.TYPE.LINE;
+       }
+     } else if (triangle.aX == triangle.cX && triangle.aY == triangle.cY) {
++      // a == c != b : CA collapses to a point, leaving a single segment AB.
++      // The retained segment is represented by the original AB and BC edges.
++      final boolean edgeFromShape = triangle.ab || triangle.bc;
++      triangle.ab = edgeFromShape;
++      triangle.bc = edgeFromShape;
++      triangle.ca = edgeFromShape;
+       triangle.type = DecodedTriangle.TYPE.LINE;
+     } else if (triangle.bX == triangle.cX && triangle.bY == triangle.cY) {
++      // b == c != a : BC collapses to a point, leaving a single segment AB.
++      // The retained segment is represented by the original AB and CA edges.
++      final boolean edgeFromShape = triangle.ab || triangle.ca;
++      triangle.ab = edgeFromShape;
++      triangle.bc = edgeFromShape;
++      triangle.ca = edgeFromShape;
+       triangle.cX = triangle.aX;
+       triangle.cY = triangle.aY;
+       triangle.type = DecodedTriangle.TYPE.LINE;
+2026-02-12 16:31:32,443 - INFO - Eval script for apache__lucene-12022 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/apache__lucene-12022/eval.sh; copying to container...
+2026-02-12 16:59:02,327 - INFO - Test runtime: 1_649.84 seconds
+2026-02-12 16:59:02,327 - INFO - Test output for apache__lucene-12022 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/apache__lucene-12022/test_output.txt
+2026-02-12 16:59:02,373 - INFO - Git diff after:
+diff --git a/gradle/testing/defaults-tests.gradle b/gradle/testing/defaults-tests.gradle
+index 6324800e213..09f0033fc97 100644
+--- a/gradle/testing/defaults-tests.gradle
++++ b/gradle/testing/defaults-tests.gradle
+@@ -159,15 +159,40 @@ allprojects {
+       reports.html.required = false
+ 
+       // Set up logging.
+-      testLogging {
+-        events TestLogEvent.FAILED
+-        exceptionFormat TestExceptionFormat.FULL
+-        showExceptions true
+-        showCauses true
+-        showStackTraces true
+-        stackTraceFilters.clear()
+-        showStandardStreams false
++testLogging {
++  showStandardStreams = true
++  // set options for log level LIFECYCLE
++  events TestLogEvent.FAILED,
++         TestLogEvent.PASSED,
++         TestLogEvent.SKIPPED,
++         TestLogEvent.STANDARD_OUT
++  exceptionFormat TestExceptionFormat.FULL
++  showExceptions true
++  showCauses true
++  showStackTraces true
++
++  // set options for log level DEBUG and INFO
++  debug {
++      events TestLogEvent.STARTED,
++             TestLogEvent.FAILED,
++             TestLogEvent.PASSED,
++             TestLogEvent.SKIPPED,
++             TestLogEvent.STANDARD_ERROR,
++             TestLogEvent.STANDARD_OUT
++      exceptionFormat TestExceptionFormat.FULL
++  }
++  info.events = debug.events
++  info.exceptionFormat = debug.exceptionFormat
++
++  afterSuite { desc, result ->
++      if (!desc.parent) { // will match the outermost suite
++          def output = "Results: ${result.resultType} (${result.testCount} tests, ${result.successfulTestCount} passed, ${result.failedTestCount} failed, ${result.skippedTestCount} skipped)"
++          def startItem = '|  ', endItem = '  |'
++          def repeatLength = startItem.length() + output.length() + endItem.length()
++          println('\n' + ('-' * repeatLength) + '\n' + startItem + output + endItem + '\n' + ('-' * repeatLength))
+       }
++  }
++}
+ 
+       // Disable automatic test class detection, rely on class names only. This is needed for testing
+       // against JDKs where the bytecode is unparseable by Gradle, for example.
+diff --git a/lucene/core/src/java/org/apache/lucene/document/ShapeField.java b/lucene/core/src/java/org/apache/lucene/document/ShapeField.java
+index bd85a5771fc..0ce55289880 100644
+--- a/lucene/core/src/java/org/apache/lucene/document/ShapeField.java
++++ b/lucene/core/src/java/org/apache/lucene/document/ShapeField.java
+@@ -376,6 +376,13 @@ public final class ShapeField {
+       if (triangle.aX == triangle.cX && triangle.aY == triangle.cY) {
+         triangle.type = DecodedTriangle.TYPE.POINT;
+       } else {
++        // a == b != c : AB collapses to a point, leaving a single segment AC.
++        // The retained segment corresponds to the original BC and CA edges, so the "edge from
++        // shape" information must be derived from those edges rather than from the collapsed AB.
++        final boolean edgeFromShape = triangle.bc || triangle.ca;
++        triangle.ab = edgeFromShape;
++        triangle.bc = edgeFromShape;
++        triangle.ca = edgeFromShape;
+         triangle.bX = triangle.cX;
+         triangle.bY = triangle.cY;
+         triangle.cX = triangle.aX;
+@@ -383,8 +390,20 @@ public final class ShapeField {
+         triangle.type = DecodedTriangle.TYPE.LINE;
+       }
+     } else if (triangle.aX == triangle.cX && triangle.aY == triangle.cY) {
++      // a == c != b : CA collapses to a point, leaving a single segment AB.
++      // The retained segment is represented by the original AB and BC edges.
++      final boolean edgeFromShape = triangle.ab || triangle.bc;
++      triangle.ab = edgeFromShape;
++      triangle.bc = edgeFromShape;
++      triangle.ca = edgeFromShape;
+       triangle.type = DecodedTriangle.TYPE.LINE;
+     } else if (triangle.bX == triangle.cX && triangle.bY == triangle.cY) {
++      // b == c != a : BC collapses to a point, leaving a single segment AB.
++      // The retained segment is represented by the original AB and CA edges.
++      final boolean edgeFromShape = triangle.ab || triangle.ca;
++      triangle.ab = edgeFromShape;
++      triangle.bc = edgeFromShape;
++      triangle.ca = edgeFromShape;
+       triangle.cX = triangle.aX;
+       triangle.cY = triangle.aY;
+       triangle.type = DecodedTriangle.TYPE.LINE;
+2026-02-12 16:59:02,373 - INFO - Grading answer for apache__lucene-12022...
+2026-02-12 16:59:02,374 - INFO - report: {'apache__lucene-12022': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['org.apache.lucene.document.TestLatLonShape > testFlatPolygonDoesNotContainIntersectingLine'], 'failure': []}, 'PASS_TO_PASS': {'success': ['org.apache.lucene.document.TestLatLonShape > testContainsWrappingBooleanQuery', 'org.apache.lucene.document.TestLatLonShape > testContainsGeometryCollectionIntersectsPolygon', 'org.apache.lucene.document.TestLatLonShape > testPointIndexAndQuery', 'org.apache.lucene.document.TestLatLonShape > testContainsGeometryCollectionIntersectsLine', 'org.apache.lucene.document.TestLatLonShape > testLargeVertexPolygon', 'org.apache.lucene.document.TestLatLonShape > testLUCENE8669', 'org.apache.lucene.document.TestLatLonShape > testLucene9239', 'org.apache.lucene.document.TestLatLonShape > testLUCENE8679', 'org.apache.lucene.document.TestLatLonShape > testTriangleTouchingEdges', 'org.apache.lucene.document.TestLatLonShape > testTriangleCrossingPolygonVertices', 'org.apache.lucene.document.TestLatLonShape > testIndexAndQuerySamePolygon', 'org.apache.lucene.document.TestLatLonShape > testContainsGeometryCollectionIntersectsPoint', 'org.apache.lucene.document.TestLatLonShape > testLineCrossingPolygonVertices', 'org.apache.lucene.document.TestLatLonShape > testContainsDateLine', 'org.apache.lucene.document.TestLatLonShape > testLineSharedLine', 'org.apache.lucene.document.TestLatLonShape > testWithinDateLine', 'org.apache.lucene.document.TestLatLonShape > testBasicIntersects', 'org.apache.lucene.document.TestLatLonShape > testLUCENE8736', 'org.apache.lucene.document.TestLatLonShape > testBasicContains', 'org.apache.lucene.document.TestLatLonShape > testLUCENE8454', 'org.apache.lucene.document.TestLatLonShape > testPointIndexAndDistanceQuery', 'org.apache.lucene.document.TestLatLonShape > testLUCENE9055', 'org.apache.lucene.document.TestLatLonShape > testPolygonWithHole'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for apache__lucene-12022: resolved: True
+2026-02-12 16:59:02,374 - INFO - Attempting to stop container sweb.eval.apache__lucene-12022.mini-v2-final-gpt-5-2-high...
+2026-02-12 16:59:33,023 - INFO - Attempting to remove container sweb.eval.apache__lucene-12022.mini-v2-final-gpt-5-2-high...
+2026-02-12 16:59:48,221 - INFO - Container sweb.eval.apache__lucene-12022.mini-v2-final-gpt-5-2-high removed.

@@ -1,0 +1,46 @@
+diff --git a/src/Illuminate/Database/Eloquent/Relations/Concerns/SupportsInverseRelations.php b/src/Illuminate/Database/Eloquent/Relations/Concerns/SupportsInverseRelations.php
+index fa01615207..c6b63b63e1 100644
+--- a/src/Illuminate/Database/Eloquent/Relations/Concerns/SupportsInverseRelations.php
++++ b/src/Illuminate/Database/Eloquent/Relations/Concerns/SupportsInverseRelations.php
+@@ -2,6 +2,7 @@
+ 
+ namespace Illuminate\Database\Eloquent\Relations\Concerns;
+ 
++use Illuminate\Database\Eloquent\Collection as EloquentCollection;
+ use Illuminate\Database\Eloquent\Model;
+ use Illuminate\Database\Eloquent\RelationNotFoundException;
+ use Illuminate\Support\Arr;
+@@ -45,9 +46,12 @@ public function chaperone(?string $relation = null)
+ 
+         if ($this->inverseRelationship === null && $relation) {
+             $this->query->afterQuery(function ($result) {
+-                return $this->inverseRelationship
+-                    ? $this->applyInverseRelationToCollection($result, $this->getParent())
+-                    : $result;
++                if (! $this->inverseRelationship ||
++                    ! $result instanceof EloquentCollection) {
++                    return $result;
++                }
++
++                return $this->applyInverseRelationToCollection($result, $this->getParent());
+             });
+         }
+ 
+@@ -94,10 +98,16 @@ protected function getPossibleInverseRelations(): array
+      */
+     protected function applyInverseRelationToCollection($models, ?Model $parent = null)
+     {
++        if (! is_iterable($models)) {
++            return $models;
++        }
++
+         $parent ??= $this->getParent();
+ 
+         foreach ($models as $model) {
+-            $this->applyInverseRelationToModel($model, $parent);
++            if ($model instanceof Model) {
++                $this->applyInverseRelationToModel($model, $parent);
++            }
+         }
+ 
+         return $models;

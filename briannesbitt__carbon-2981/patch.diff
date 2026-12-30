@@ -1,0 +1,42 @@
+diff --git a/src/Carbon/CarbonInterval.php b/src/Carbon/CarbonInterval.php
+index bbff99fc..5c560724 100644
+--- a/src/Carbon/CarbonInterval.php
++++ b/src/Carbon/CarbonInterval.php
+@@ -776,6 +776,29 @@ class CarbonInterval extends DateInterval implements CarbonConverterInterface
+         return $this;
+     }
+ 
++    /**
++     * Keep endDate in sync with current interval when the interval is anchored to a startDate.
++     *
++     * CarbonInterval instances created from a date difference keep their start/end dates so
++     * total* accessors can compute precise values (month length, DST, etc.). When the interval
++     * is later mutated (add/sub, etc.), the stored end date must be updated accordingly.
++     */
++    protected function syncEndDateFromStart(): void
++    {
++        if (!$this->startDate) {
++            return;
++        }
++
++        $start = $this->startDate->avoidMutation();
++        $end = $start->add($this);
++
++        $this->endDate = $end;
++
++        if ($this->days !== false) {
++            $this->days = $start->toDateTimeImmutable()->diff($end->toDateTimeImmutable())->days;
++        }
++    }
++
+     /**
+      * Get a copy of the instance.
+      *
+@@ -2189,6 +2212,7 @@ class CarbonInterval extends DateInterval implements CarbonConverterInterface
+         $this->microseconds += $interval->microseconds * $sign;
+ 
+         $this->solveNegativeInterval();
++        $this->syncEndDateFromStart();
+ 
+         return $this;
+     }

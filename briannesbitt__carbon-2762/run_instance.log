@@ -1,0 +1,269 @@
+2026-02-12 16:59:40,887 - INFO - Creating container for briannesbitt__carbon-2762...
+2026-02-12 17:00:09,472 - INFO - Container for briannesbitt__carbon-2762 created: f686fc1530cf8f4b1db6b5ff70b177e9229864991fa049c9df8ea7676665431b
+2026-02-12 17:00:20,958 - INFO - Container for briannesbitt__carbon-2762 started: f686fc1530cf8f4b1db6b5ff70b177e9229864991fa049c9df8ea7676665431b
+2026-02-12 17:00:21,068 - INFO - Intermediate patch for briannesbitt__carbon-2762 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/briannesbitt__carbon-2762/patch.diff, now applying to container...
+2026-02-12 17:00:38,228 - INFO - >>>>> Applied Patch:
+Checking patch src/Carbon/CarbonInterval.php...
+Applied patch src/Carbon/CarbonInterval.php cleanly.
+
+2026-02-12 17:00:40,402 - INFO - Git diff before:
+diff --git a/src/Carbon/CarbonInterval.php b/src/Carbon/CarbonInterval.php
+index e3ee01d1..12347202 100644
+--- a/src/Carbon/CarbonInterval.php
++++ b/src/Carbon/CarbonInterval.php
+@@ -2719,6 +2719,15 @@ class CarbonInterval extends DateInterval implements CarbonConverterInterface
+      * @return $this
+      */
+     public function roundUnit($unit, $precision = 1, $function = 'round')
++    {
++        if (static::$cascadeFactors !== null) {
++            return $this->roundUnitWithCascadeFactors($unit, $precision, $function);
++        }
++
++        return $this->legacyRoundUnit($unit, $precision, $function);
++    }
++
++    private function legacyRoundUnit($unit, $precision = 1, $function = 'round')
+     {
+         $base = CarbonImmutable::parse('2000-01-01 00:00:00', 'UTC')
+             ->roundUnit($unit, $precision, $function);
+@@ -2738,6 +2747,103 @@ class CarbonInterval extends DateInterval implements CarbonConverterInterface
+         return $this->invert($inverted);
+     }
+ 
++    private function roundUnitWithCascadeFactors($unit, $precision = 1, $function = 'round')
++    {
++        $rawUnit = $unit;
++        $rawPrecision = $precision;
++
++        if ($precision instanceof DateInterval) {
++            return $this->legacyRoundUnit($rawUnit, $rawPrecision, $function);
++        }
++
++        if (\is_string($precision) && !is_numeric(trim($precision))) {
++            return $this->legacyRoundUnit($rawUnit, $rawPrecision, $function);
++        }
++
++        $metaUnits = [
++            'millennium' => [CarbonInterface::YEARS_PER_MILLENNIUM, 'year'],
++            'century' => [CarbonInterface::YEARS_PER_CENTURY, 'year'],
++            'decade' => [CarbonInterface::YEARS_PER_DECADE, 'year'],
++            'quarter' => [CarbonInterface::MONTHS_PER_QUARTER, 'month'],
++        ];
++
++        $normalizedUnit = Carbon::singularUnit($unit);
++        $precision = (float) $precision;
++
++        if ($normalizedUnit === 'week') {
++            $normalizedUnit = 'day';
++            $precision *= static::getDaysPerWeek();
++        }
++
++        if (isset($metaUnits[$normalizedUnit])) {
++            [$factor, $normalizedUnit] = $metaUnits[$normalizedUnit];
++            $precision *= $factor;
++        }
++
++        if ($precision == 0.0) {
++            throw new InvalidIntervalException('Rounding precision must be different than 0.');
++        }
++
++        if ($normalizedUnit === 'dayz') {
++            $normalizedUnit = 'day';
++        }
++
++        $intervalUnit = match ($normalizedUnit) {
++            'microsecond' => 'microseconds',
++            'millisecond' => 'milliseconds',
++            'second' => 'seconds',
++            'minute' => 'minutes',
++            'hour' => 'hours',
++            'day' => 'dayz',
++            'month' => 'months',
++            'year' => 'years',
++            default => null,
++        };
++
++        if (!$intervalUnit) {
++            throw new UnknownUnitException($unit);
++        }
++
++        $interval = $this->copy()->cascade();
++        $units = ['microseconds', 'milliseconds', 'seconds', 'minutes', 'hours', 'dayz', 'months', 'years'];
++        $index = array_search($intervalUnit, $units, true);
++
++        if ($index === false) {
++            throw new UnknownUnitException($unit);
++        }
++
++        $below = $interval->copy();
++
++        foreach (array_slice($units, $index + 1) as $biggerUnit) {
++            $below->set($biggerUnit, 0);
++        }
++
++        // Get the local value (unit + smaller units), excluding bigger units.
++        // If the unit is not configured, fall back to legacy rounding behavior.
++        try {
++            $value = $below->total($intervalUnit);
++        } catch (UnitNotConfiguredException $exception) {
++            return $this->legacyRoundUnit($rawUnit, $rawPrecision, $function);
++        }
++
++        $rounded = $function($value / $precision) * $precision;
++
++        foreach (array_slice($units, 0, $index) as $smallerUnit) {
++            $interval->set($smallerUnit, 0);
++        }
++
++        // total() returns a signed value, but DateInterval units are stored as absolute values
++        // with the sign kept in the invert flag.
++        $interval->set($intervalUnit, abs($rounded));
++
++        $interval->cascade();
++
++        $this->copyProperties($interval);
++
++        return $this;
++    }
++
++
+     /**
+      * Truncate the current instance at the given unit with given precision if specified.
+      *
+2026-02-12 17:00:40,402 - INFO - Eval script for briannesbitt__carbon-2762 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/briannesbitt__carbon-2762/eval.sh; copying to container...
+2026-02-12 17:00:51,181 - INFO - Test runtime: 10.75 seconds
+2026-02-12 17:00:51,181 - INFO - Test output for briannesbitt__carbon-2762 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/briannesbitt__carbon-2762/test_output.txt
+2026-02-12 17:00:51,222 - INFO - Git diff after:
+diff --git a/src/Carbon/CarbonInterval.php b/src/Carbon/CarbonInterval.php
+index e3ee01d1..12347202 100644
+--- a/src/Carbon/CarbonInterval.php
++++ b/src/Carbon/CarbonInterval.php
+@@ -2719,6 +2719,15 @@ class CarbonInterval extends DateInterval implements CarbonConverterInterface
+      * @return $this
+      */
+     public function roundUnit($unit, $precision = 1, $function = 'round')
++    {
++        if (static::$cascadeFactors !== null) {
++            return $this->roundUnitWithCascadeFactors($unit, $precision, $function);
++        }
++
++        return $this->legacyRoundUnit($unit, $precision, $function);
++    }
++
++    private function legacyRoundUnit($unit, $precision = 1, $function = 'round')
+     {
+         $base = CarbonImmutable::parse('2000-01-01 00:00:00', 'UTC')
+             ->roundUnit($unit, $precision, $function);
+@@ -2738,6 +2747,103 @@ class CarbonInterval extends DateInterval implements CarbonConverterInterface
+         return $this->invert($inverted);
+     }
+ 
++    private function roundUnitWithCascadeFactors($unit, $precision = 1, $function = 'round')
++    {
++        $rawUnit = $unit;
++        $rawPrecision = $precision;
++
++        if ($precision instanceof DateInterval) {
++            return $this->legacyRoundUnit($rawUnit, $rawPrecision, $function);
++        }
++
++        if (\is_string($precision) && !is_numeric(trim($precision))) {
++            return $this->legacyRoundUnit($rawUnit, $rawPrecision, $function);
++        }
++
++        $metaUnits = [
++            'millennium' => [CarbonInterface::YEARS_PER_MILLENNIUM, 'year'],
++            'century' => [CarbonInterface::YEARS_PER_CENTURY, 'year'],
++            'decade' => [CarbonInterface::YEARS_PER_DECADE, 'year'],
++            'quarter' => [CarbonInterface::MONTHS_PER_QUARTER, 'month'],
++        ];
++
++        $normalizedUnit = Carbon::singularUnit($unit);
++        $precision = (float) $precision;
++
++        if ($normalizedUnit === 'week') {
++            $normalizedUnit = 'day';
++            $precision *= static::getDaysPerWeek();
++        }
++
++        if (isset($metaUnits[$normalizedUnit])) {
++            [$factor, $normalizedUnit] = $metaUnits[$normalizedUnit];
++            $precision *= $factor;
++        }
++
++        if ($precision == 0.0) {
++            throw new InvalidIntervalException('Rounding precision must be different than 0.');
++        }
++
++        if ($normalizedUnit === 'dayz') {
++            $normalizedUnit = 'day';
++        }
++
++        $intervalUnit = match ($normalizedUnit) {
++            'microsecond' => 'microseconds',
++            'millisecond' => 'milliseconds',
++            'second' => 'seconds',
++            'minute' => 'minutes',
++            'hour' => 'hours',
++            'day' => 'dayz',
++            'month' => 'months',
++            'year' => 'years',
++            default => null,
++        };
++
++        if (!$intervalUnit) {
++            throw new UnknownUnitException($unit);
++        }
++
++        $interval = $this->copy()->cascade();
++        $units = ['microseconds', 'milliseconds', 'seconds', 'minutes', 'hours', 'dayz', 'months', 'years'];
++        $index = array_search($intervalUnit, $units, true);
++
++        if ($index === false) {
++            throw new UnknownUnitException($unit);
++        }
++
++        $below = $interval->copy();
++
++        foreach (array_slice($units, $index + 1) as $biggerUnit) {
++            $below->set($biggerUnit, 0);
++        }
++
++        // Get the local value (unit + smaller units), excluding bigger units.
++        // If the unit is not configured, fall back to legacy rounding behavior.
++        try {
++            $value = $below->total($intervalUnit);
++        } catch (UnitNotConfiguredException $exception) {
++            return $this->legacyRoundUnit($rawUnit, $rawPrecision, $function);
++        }
++
++        $rounded = $function($value / $precision) * $precision;
++
++        foreach (array_slice($units, 0, $index) as $smallerUnit) {
++            $interval->set($smallerUnit, 0);
++        }
++
++        // total() returns a signed value, but DateInterval units are stored as absolute values
++        // with the sign kept in the invert flag.
++        $interval->set($intervalUnit, abs($rounded));
++
++        $interval->cascade();
++
++        $this->copyProperties($interval);
++
++        return $this;
++    }
++
++
+     /**
+      * Truncate the current instance at the given unit with given precision if specified.
+      *
+2026-02-12 17:00:51,222 - INFO - Grading answer for briannesbitt__carbon-2762...
+2026-02-12 17:00:51,222 - INFO - report: {'briannesbitt__carbon-2762': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': [], 'failure': ['Rounding > With cascade factors', 'Rounding > Ceil']}, 'PASS_TO_PASS': {'success': ['Rounding > Throws exception for composite interval', 'Rounding > Floor', 'Rounding > Round', 'Rounding > Total after round'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for briannesbitt__carbon-2762: resolved: False
+2026-02-12 17:00:51,222 - INFO - Attempting to stop container sweb.eval.briannesbitt__carbon-2762.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:02:06,243 - INFO - Failed to stop container sweb.eval.briannesbitt__carbon-2762.mini-v2-final-gpt-5-2-high: UnixHTTPConnectionPool(host='localhost', port=None): Read timed out. (read timeout=75). Trying to forcefully kill...
+2026-02-12 17:02:08,627 - INFO - PID for container sweb.eval.briannesbitt__carbon-2762.mini-v2-final-gpt-5-2-high: 0 - not killing.
+2026-02-12 17:02:08,628 - INFO - Attempting to remove container sweb.eval.briannesbitt__carbon-2762.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:02:55,162 - INFO - Container sweb.eval.briannesbitt__carbon-2762.mini-v2-final-gpt-5-2-high removed.

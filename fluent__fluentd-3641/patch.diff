@@ -1,0 +1,60 @@
+diff --git a/lib/fluent/rpc.rb b/lib/fluent/rpc.rb
+index 53b899ad..3909ea3f 100644
+--- a/lib/fluent/rpc.rb
++++ b/lib/fluent/rpc.rb
+@@ -19,10 +19,43 @@ require 'webrick'
+ module Fluent
+   module RPC
+     class Server
++      ENDPOINT_IPV6_RE = /\A\[(?<bind>.+)\]:(?<port>\d+)\z/.freeze
++
++      def self.parse_endpoint(endpoint)
++        ep = endpoint.to_s.strip
++        raise ArgumentError, 'rpc_endpoint is empty' if ep.empty?
++
++        if ep.start_with?('http://', 'https://')
++          require 'uri'
++          uri = URI.parse(ep)
++          bind = uri.host
++          port = uri.port
++          unless bind && port
++            raise ArgumentError, "invalid rpc_endpoint: #{endpoint.inspect} (expected host:port or [ipv6]:port)"
++          end
++          display_bind = bind.include?(':') ? "[#{bind}]" : bind
++          return [bind, port, display_bind]
++        end
++
++        if (m = ENDPOINT_IPV6_RE.match(ep))
++          bind = m[:bind]
++          port = Integer(m[:port])
++          return [bind, port, "[#{bind}]"]
++        end
++
++        head, sep, tail = ep.rpartition(':')
++        if sep == ':' && !head.empty? && tail.match?(/\A\d+\z/)
++          bind = head
++          port = Integer(tail)
++          display_bind = bind.include?(':') ? "[#{bind}]" : bind
++          return [bind, port, display_bind]
++        end
++
++        raise ArgumentError, "invalid rpc_endpoint: #{endpoint.inspect} (expected host:port or [ipv6]:port)"
++      end
++
+       def initialize(endpoint, log)
+-        bind, port = endpoint.split(':')
+-        @bind = bind
+-        @port = port
++        @bind, @port, @display_bind = self.class.parse_endpoint(endpoint)
+         @log = log
+ 
+         @server = WEBrick::HTTPServer.new(
+@@ -73,7 +106,7 @@ module Fluent
+       end
+ 
+       def start
+-        @log.debug "listening RPC http server on http://#{@bind}:#{@port}/"
++        @log.debug "listening RPC http server on http://#{@display_bind}:#{@port}/"
+         @thread = Thread.new {
+           @server.start
+         }

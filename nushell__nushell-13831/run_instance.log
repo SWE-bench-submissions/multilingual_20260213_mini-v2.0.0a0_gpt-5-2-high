@@ -1,0 +1,213 @@
+2026-02-12 17:37:43,830 - INFO - Creating container for nushell__nushell-13831...
+2026-02-12 17:37:50,092 - INFO - Container for nushell__nushell-13831 created: 9524c8c408dd0a640c2150db67f6c7a855591e343892fbc5430f775cff2559eb
+2026-02-12 17:37:53,842 - INFO - Container for nushell__nushell-13831 started: 9524c8c408dd0a640c2150db67f6c7a855591e343892fbc5430f775cff2559eb
+2026-02-12 17:37:53,842 - INFO - Intermediate patch for nushell__nushell-13831 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/nushell__nushell-13831/patch.diff, now applying to container...
+2026-02-12 17:37:57,681 - INFO - >>>>> Applied Patch:
+Checking patch crates/nu-command/src/strings/split/column.rs...
+Applied patch crates/nu-command/src/strings/split/column.rs cleanly.
+
+2026-02-12 17:37:57,976 - INFO - Git diff before:
+diff --git a/crates/nu-command/src/strings/split/column.rs b/crates/nu-command/src/strings/split/column.rs
+index 4a9a96a8d..8ce638609 100644
+--- a/crates/nu-command/src/strings/split/column.rs
++++ b/crates/nu-command/src/strings/split/column.rs
+@@ -25,6 +25,12 @@ impl Command for SubCommand {
+                 SyntaxShape::String,
+                 "The character or string that denotes what separates columns.",
+             )
++            .named(
++                "number",
++                SyntaxShape::Int,
++                "Split into maximum number of columns",
++                Some('n'),
++            )
+             .switch("collapse-empty", "remove empty columns", Some('c'))
+             .switch("regex", "separator is a regular expression", Some('r'))
+             .rest(
+@@ -107,12 +113,14 @@ impl Command for SubCommand {
+     ) -> Result<PipelineData, ShellError> {
+         let separator: Spanned<String> = call.req(engine_state, stack, 0)?;
+         let rest: Vec<Spanned<String>> = call.rest(engine_state, stack, 1)?;
++        let max_split: Option<usize> = call.get_flag(engine_state, stack, "number")?;
+         let collapse_empty = call.has_flag(engine_state, stack, "collapse-empty")?;
+         let has_regex = call.has_flag(engine_state, stack, "regex")?;
+ 
+         let args = Arguments {
+             separator,
+             rest,
++            max_split,
+             collapse_empty,
+             has_regex,
+         };
+@@ -127,12 +135,14 @@ impl Command for SubCommand {
+     ) -> Result<PipelineData, ShellError> {
+         let separator: Spanned<String> = call.req_const(working_set, 0)?;
+         let rest: Vec<Spanned<String>> = call.rest_const(working_set, 1)?;
++        let max_split: Option<usize> = call.get_flag_const(working_set, "number")?;
+         let collapse_empty = call.has_flag_const(working_set, "collapse-empty")?;
+         let has_regex = call.has_flag_const(working_set, "regex")?;
+ 
+         let args = Arguments {
+             separator,
+             rest,
++            max_split,
+             collapse_empty,
+             has_regex,
+         };
+@@ -143,6 +153,7 @@ impl Command for SubCommand {
+ struct Arguments {
+     separator: Spanned<String>,
+     rest: Vec<Spanned<String>>,
++    max_split: Option<usize>,
+     collapse_empty: bool,
+     has_regex: bool,
+ }
+@@ -169,7 +180,16 @@ fn split_column(
+     })?;
+ 
+     input.flat_map(
+-        move |x| split_column_helper(&x, &regex, &args.rest, args.collapse_empty, name_span),
++        move |x| {
++            split_column_helper(
++                &x,
++                &regex,
++                args.max_split,
++                &args.rest,
++                args.collapse_empty,
++                name_span,
++            )
++        },
+         engine_state.signals(),
+     )
+ }
+@@ -177,15 +197,19 @@ fn split_column(
+ fn split_column_helper(
+     v: &Value,
+     separator: &Regex,
++    max_split: Option<usize>,
+     rest: &[Spanned<String>],
+     collapse_empty: bool,
+     head: Span,
+ ) -> Vec<Value> {
+     if let Ok(s) = v.coerce_str() {
+-        let split_result: Vec<_> = separator
+-            .split(&s)
+-            .filter(|x| !(collapse_empty && x.is_empty()))
+-            .collect();
++        let split_result: Vec<_> = match max_split {
++            Some(max_split) => separator.splitn(&s, max_split).collect(),
++            None => separator.split(&s).collect(),
++        }
++        .into_iter()
++        .filter(|x| !(collapse_empty && x.is_empty()))
++        .collect();
+         let positional: Vec<_> = rest.iter().map(|f| f.item.clone()).collect();
+ 
+         // If they didn't provide column names, make up our own
+2026-02-12 17:37:57,976 - INFO - Eval script for nushell__nushell-13831 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/nushell__nushell-13831/eval.sh; copying to container...
+2026-02-12 17:39:39,830 - INFO - Test runtime: 101.81 seconds
+2026-02-12 17:39:39,830 - INFO - Test output for nushell__nushell-13831 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/nushell__nushell-13831/test_output.txt
+2026-02-12 17:39:39,898 - INFO - Git diff after:
+diff --git a/crates/nu-command/src/strings/split/column.rs b/crates/nu-command/src/strings/split/column.rs
+index 4a9a96a8d..8ce638609 100644
+--- a/crates/nu-command/src/strings/split/column.rs
++++ b/crates/nu-command/src/strings/split/column.rs
+@@ -25,6 +25,12 @@ impl Command for SubCommand {
+                 SyntaxShape::String,
+                 "The character or string that denotes what separates columns.",
+             )
++            .named(
++                "number",
++                SyntaxShape::Int,
++                "Split into maximum number of columns",
++                Some('n'),
++            )
+             .switch("collapse-empty", "remove empty columns", Some('c'))
+             .switch("regex", "separator is a regular expression", Some('r'))
+             .rest(
+@@ -107,12 +113,14 @@ impl Command for SubCommand {
+     ) -> Result<PipelineData, ShellError> {
+         let separator: Spanned<String> = call.req(engine_state, stack, 0)?;
+         let rest: Vec<Spanned<String>> = call.rest(engine_state, stack, 1)?;
++        let max_split: Option<usize> = call.get_flag(engine_state, stack, "number")?;
+         let collapse_empty = call.has_flag(engine_state, stack, "collapse-empty")?;
+         let has_regex = call.has_flag(engine_state, stack, "regex")?;
+ 
+         let args = Arguments {
+             separator,
+             rest,
++            max_split,
+             collapse_empty,
+             has_regex,
+         };
+@@ -127,12 +135,14 @@ impl Command for SubCommand {
+     ) -> Result<PipelineData, ShellError> {
+         let separator: Spanned<String> = call.req_const(working_set, 0)?;
+         let rest: Vec<Spanned<String>> = call.rest_const(working_set, 1)?;
++        let max_split: Option<usize> = call.get_flag_const(working_set, "number")?;
+         let collapse_empty = call.has_flag_const(working_set, "collapse-empty")?;
+         let has_regex = call.has_flag_const(working_set, "regex")?;
+ 
+         let args = Arguments {
+             separator,
+             rest,
++            max_split,
+             collapse_empty,
+             has_regex,
+         };
+@@ -143,6 +153,7 @@ impl Command for SubCommand {
+ struct Arguments {
+     separator: Spanned<String>,
+     rest: Vec<Spanned<String>>,
++    max_split: Option<usize>,
+     collapse_empty: bool,
+     has_regex: bool,
+ }
+@@ -169,7 +180,16 @@ fn split_column(
+     })?;
+ 
+     input.flat_map(
+-        move |x| split_column_helper(&x, &regex, &args.rest, args.collapse_empty, name_span),
++        move |x| {
++            split_column_helper(
++                &x,
++                &regex,
++                args.max_split,
++                &args.rest,
++                args.collapse_empty,
++                name_span,
++            )
++        },
+         engine_state.signals(),
+     )
+ }
+@@ -177,15 +197,19 @@ fn split_column(
+ fn split_column_helper(
+     v: &Value,
+     separator: &Regex,
++    max_split: Option<usize>,
+     rest: &[Spanned<String>],
+     collapse_empty: bool,
+     head: Span,
+ ) -> Vec<Value> {
+     if let Ok(s) = v.coerce_str() {
+-        let split_result: Vec<_> = separator
+-            .split(&s)
+-            .filter(|x| !(collapse_empty && x.is_empty()))
+-            .collect();
++        let split_result: Vec<_> = match max_split {
++            Some(max_split) => separator.splitn(&s, max_split).collect(),
++            None => separator.split(&s).collect(),
++        }
++        .into_iter()
++        .filter(|x| !(collapse_empty && x.is_empty()))
++        .collect();
+         let positional: Vec<_> = rest.iter().map(|f| f.item.clone()).collect();
+ 
+         // If they didn't provide column names, make up our own
+2026-02-12 17:39:39,898 - INFO - Grading answer for nushell__nushell-13831...
+2026-02-12 17:39:39,898 - INFO - report: {'nushell__nushell-13831': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': [], 'failure': ['commands::split_column::to_column']}, 'PASS_TO_PASS': {'success': [], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for nushell__nushell-13831: resolved: False
+2026-02-12 17:39:39,898 - INFO - Attempting to stop container sweb.eval.nushell__nushell-13831.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:40:16,266 - INFO - Attempting to remove container sweb.eval.nushell__nushell-13831.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:40:18,969 - INFO - Container sweb.eval.nushell__nushell-13831.mini-v2-final-gpt-5-2-high removed.

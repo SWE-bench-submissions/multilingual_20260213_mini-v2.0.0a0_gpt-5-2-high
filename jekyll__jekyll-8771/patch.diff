@@ -1,0 +1,214 @@
+diff --git a/lib/jekyll/reader.rb b/lib/jekyll/reader.rb
+index 5d15177c9..34ae51b2a 100644
+--- a/lib/jekyll/reader.rb
++++ b/lib/jekyll/reader.rb
+@@ -28,14 +28,25 @@ module Jekyll
+     #
+     # Returns nothing.
+     def read_data
+-      @site.data = DataReader.new(site).read(site.config["data_dir"])
+-      return unless site.theme&.data_path
+-
+-      theme_data = DataReader.new(
+-        site,
+-        :in_source_dir => site.method(:in_theme_dir)
+-      ).read(site.theme.data_path)
+-      @site.data = Jekyll::Utils.deep_merge_hashes(theme_data, @site.data)
++      data_reader = DataReader.new(site)
++      @site.data = data_reader.read(site.config["data_dir"])
++
++      data_file_paths = data_reader.data_file_paths.dup
++
++      if site.theme&.data_path
++        theme_data_reader = DataReader.new(
++          site,
++          :in_source_dir => site.method(:in_theme_dir)
++        )
++        theme_data = theme_data_reader.read(site.theme.data_path)
++        data_file_paths.concat(theme_data_reader.data_file_paths)
++        @site.data = Jekyll::Utils.deep_merge_hashes(theme_data, @site.data)
++      end
++
++      # Data files can influence any rendered output, but Liquid doesn't expose a
++      # reliable way to infer which pages depend on which data files.
++      # Therefore, treat them as a site-wide dependency for incremental builds.
++      site.regenerator.update_global_dependencies(data_file_paths)
+     end
+ 
+     # Sorts posts, pages, and static files.
+diff --git a/lib/jekyll/readers/data_reader.rb b/lib/jekyll/readers/data_reader.rb
+index 80b57bd6b..557e93a3e 100644
+--- a/lib/jekyll/readers/data_reader.rb
++++ b/lib/jekyll/readers/data_reader.rb
+@@ -2,11 +2,12 @@
+ 
+ module Jekyll
+   class DataReader
+-    attr_reader :site, :content
++    attr_reader :site, :content, :data_file_paths
+ 
+     def initialize(site, in_source_dir: nil)
+       @site = site
+       @content = {}
++      @data_file_paths = []
+       @entry_filter = EntryFilter.new(site)
+       @in_source_dir = in_source_dir || @site.method(:in_source_dir)
+       @source_dir = @in_source_dir.call("/")
+@@ -19,6 +20,7 @@ module Jekyll
+     # Returns @content, a Hash of the .yaml, .yml,
+     # .json, and .csv files in the base directory
+     def read(dir)
++      @data_file_paths.clear
+       base = @in_source_dir.call(dir)
+       read_data_to(base, @content)
+       @content
+@@ -46,6 +48,7 @@ module Jekyll
+           read_data_to(path, data[sanitize_filename(entry)] = {})
+         else
+           key = sanitize_filename(File.basename(entry, ".*"))
++          @data_file_paths << path
+           data[key] = read_data_file(path)
+         end
+       end
+diff --git a/lib/jekyll/regenerator.rb b/lib/jekyll/regenerator.rb
+index 88c6a819a..a9edef9e4 100644
+--- a/lib/jekyll/regenerator.rb
++++ b/lib/jekyll/regenerator.rb
+@@ -2,7 +2,9 @@
+ 
+ module Jekyll
+   class Regenerator
+-    attr_reader :site, :metadata, :cache
++    GLOBAL_DEPENDENCIES_KEY = "__jekyll_global_dependencies__"
++
++    attr_reader :site, :metadata, :cache, :global_dependencies
+     attr_accessor :disabled
+     private :disabled, :disabled=
+ 
+@@ -12,6 +14,23 @@ module Jekyll
+       # Read metadata from file
+       read_metadata
+ 
++      @metadata = {} unless @metadata.is_a?(Hash)
++      stored_global_deps = @metadata.delete(GLOBAL_DEPENDENCIES_KEY)
++      @global_dependency_mtimes =
++        case stored_global_deps
++        when Hash
++          stored_global_deps
++        when Array
++          stored_global_deps.each_with_object({}) do |dep, hsh|
++            hsh[dep] = File.exist?(dep) ? File.mtime(dep) : nil
++          end
++        else
++          {}
++        end
++
++      @global_dependencies = Set.new(@global_dependency_mtimes.keys)
++      @removed_global_dependencies = Set.new
++
+       # Initialize cache to an empty hash
+       clear_cache
+     end
+@@ -59,6 +78,9 @@ module Jekyll
+     # Returns nothing
+     def clear
+       @metadata = {}
++      @global_dependencies = Set.new
++      @global_dependency_mtimes = {}
++      @removed_global_dependencies = Set.new
+       clear_cache
+     end
+ 
+@@ -67,6 +89,27 @@ module Jekyll
+     # Returns nothing
+     def clear_cache
+       @cache = {}
++      @global_modified = nil
++    end
++
++    # Update the list of global dependencies.
++    #
++    # Global dependencies are files that can influence the rendered output of
++    # *any* page/document (e.g. data files). When any of these files changes,
++    # all renderable items should be regenerated.
++    #
++    # Returns true.
++    def update_global_dependencies(paths)
++      paths ||= []
++
++      new_deps = Set.new(paths.compact)
++      previous_deps = Set.new(@global_dependency_mtimes.keys)
++
++      @removed_global_dependencies = previous_deps - new_deps
++      @global_dependencies = new_deps
++
++      @global_modified = nil
++      true
+     end
+ 
+     # Checks if the source has been modified or the
+@@ -119,7 +162,12 @@ module Jekyll
+     def write_metadata
+       unless disabled?
+         Jekyll.logger.debug "Writing Metadata:", ".jekyll-metadata"
+-        File.binwrite(metadata_file, Marshal.dump(metadata))
++        current_mtimes = current_global_dependency_mtimes
++        metadata_to_write = metadata.merge(GLOBAL_DEPENDENCIES_KEY => current_mtimes)
++        File.binwrite(metadata_file, Marshal.dump(metadata_to_write))
++
++        # Keep the in-memory baseline in sync for long-running processes (e.g. `jekyll serve`).
++        @global_dependency_mtimes = current_mtimes
+       end
+     end
+ 
+@@ -162,18 +210,42 @@ module Jekyll
+         end
+     end
+ 
++    def global_modified?
++      return false if disabled?
++      return @global_modified unless @global_modified.nil?
++
++      current_mtimes = current_global_dependency_mtimes
++
++      @global_modified =
++        if @removed_global_dependencies&.any?
++          true
++        else
++          current_mtimes.any? { |path, mtime| @global_dependency_mtimes[path] != mtime }
++        end
++    end
++
++    def current_global_dependency_mtimes
++      global_dependencies.each_with_object({}) do |dep, hsh|
++        hsh[dep] = File.exist?(dep) ? File.mtime(dep) : nil
++      end
++    end
++
+     def regenerate_page?(document)
+-      document.asset_file? || document.data["regenerate"] ||
+-        source_modified_or_dest_missing?(
+-          site.in_source_dir(document.relative_path), document.destination(@site.dest)
+-        )
++      source_path = site.in_source_dir(document.relative_path)
++      dest_path = document.destination(@site.dest)
++
++      source_changed_or_dest_missing = source_modified_or_dest_missing?(source_path, dest_path)
++
++      global_modified? || document.asset_file? || document.data["regenerate"] ||
++        source_changed_or_dest_missing
+     end
+ 
+     def regenerate_document?(document)
+-      !document.write? || document.data["regenerate"] ||
+-        source_modified_or_dest_missing?(
+-          document.path, document.destination(@site.dest)
+-        )
++      dest_path = document.destination(@site.dest)
++      source_changed_or_dest_missing = source_modified_or_dest_missing?(document.path, dest_path)
++
++      global_modified? || !document.write? || document.data["regenerate"] ||
++        source_changed_or_dest_missing
+     end
+ 
+     def existing_file_modified?(path)

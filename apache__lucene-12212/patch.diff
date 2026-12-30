@@ -1,0 +1,45 @@
+diff --git a/lucene/facet/src/java/org/apache/lucene/facet/DrillSidewaysScorer.java b/lucene/facet/src/java/org/apache/lucene/facet/DrillSidewaysScorer.java
+index fc415e14897..c800727cde8 100644
+--- a/lucene/facet/src/java/org/apache/lucene/facet/DrillSidewaysScorer.java
++++ b/lucene/facet/src/java/org/apache/lucene/facet/DrillSidewaysScorer.java
+@@ -129,8 +129,24 @@ class DrillSidewaysScorer extends BulkScorer {
+       drillDownAdvancedCost = dims[1].approximation.cost();
+     }
+ 
+-    // Position all scorers to their first matching doc:
+-    baseIterator.nextDoc();
++    // Decide upfront which scoring strategy we'll use. This is important when the base scorer
++    // supports two-phase iteration: query-first scoring drives iteration using the approximation
++    // and calls TwoPhaseIterator#matches() explicitly. If we were to advance the base iterator
++    // (which is a TwoPhaseIterator-as-DocIdSetIterator view) before that, we could end up calling
++    // matches() twice on the same document, which is explicitly disallowed and can lead to missed
++    // hits for some scorers (e.g. PhraseQuery).
++    final boolean queryFirst = scoreSubDocsAtOnce || baseQueryCost < drillDownCost / 10;
++    final boolean drillDownAdvance =
++        queryFirst == false && numDims > 1 && drillDownAdvancedCost < baseQueryCost / 10;
++
++    // Position all scorers to their first matching doc.
++    //
++    // Note that drill-down iterators are always driven using their approximation.
++    if (queryFirst) {
++      baseApproximation.nextDoc();
++    } else {
++      baseIterator.nextDoc();
++    }
+     for (DocsAndCost dim : dims) {
+       dim.approximation.nextDoc();
+     }
+@@ -145,11 +161,11 @@ class DrillSidewaysScorer extends BulkScorer {
+     }
+     */
+ 
+-    if (scoreSubDocsAtOnce || baseQueryCost < drillDownCost / 10) {
++    if (queryFirst) {
+       // System.out.println("queryFirst: baseScorer=" + baseScorer + " disis.length=" + disis.length
+       // + " bits.length=" + bits.length);
+       doQueryFirstScoring(acceptDocs, collector, dims);
+-    } else if (numDims > 1 && drillDownAdvancedCost < baseQueryCost / 10) {
++    } else if (drillDownAdvance) {
+       // System.out.println("drillDownAdvance");
+       doDrillDownAdvanceScoring(acceptDocs, collector, dims);
+     } else {

@@ -1,0 +1,40 @@
+diff --git a/hooks/src/index.js b/hooks/src/index.js
+index d51517f9..05875083 100644
+--- a/hooks/src/index.js
++++ b/hooks/src/index.js
+@@ -233,6 +233,12 @@ export function useReducer(reducer, initialState, init) {
+ 					}
+ 				});
+ 
++				// If hook state updates cancel each other out, we can only bail out
++				// if props and context are unchanged as well.
++				if (!shouldUpdate) {
++					shouldUpdate = shallowDiffers(this.props, p) || this.context !== c;
++				}
++
+ 				return shouldUpdate
+ 					? prevScu
+ 						? prevScu.call(this, p, s, c)
+@@ -497,6 +503,22 @@ function argsChanged(oldArgs, newArgs) {
+ 	);
+ }
+ 
++/**
++ * Shallow compare props to determine if a component needs to re-render when
++ * a state update from hooks was scheduled.
++ * @param {object} a
++ * @param {object} b
++ */
++function shallowDiffers(a, b) {
++	for (let i in a) {
++		if (i !== '__source' && i !== '__self' && !(i in b)) return true;
++	}
++	for (let i in b) {
++		if (i !== '__source' && i !== '__self' && a[i] !== b[i]) return true;
++	}
++	return false;
++}
++
+ function invokeOrReturn(arg, f) {
+ 	return typeof f == 'function' ? f(arg) : f;
+ }

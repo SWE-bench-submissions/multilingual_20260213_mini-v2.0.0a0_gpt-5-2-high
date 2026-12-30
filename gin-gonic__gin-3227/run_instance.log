@@ -1,0 +1,139 @@
+2026-02-12 17:19:01,782 - INFO - Creating container for gin-gonic__gin-3227...
+2026-02-12 17:19:20,633 - INFO - Container for gin-gonic__gin-3227 created: 9f29b17e8d6bdc0a7d5aaa4be2dce926a88ea773be72a2c4a9df7066153c9444
+2026-02-12 17:19:24,221 - INFO - Container for gin-gonic__gin-3227 started: 9f29b17e8d6bdc0a7d5aaa4be2dce926a88ea773be72a2c4a9df7066153c9444
+2026-02-12 17:19:24,221 - INFO - Intermediate patch for gin-gonic__gin-3227 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/gin-gonic__gin-3227/patch.diff, now applying to container...
+2026-02-12 17:19:28,289 - INFO - >>>>> Applied Patch:
+Checking patch gin.go...
+Applied patch gin.go cleanly.
+
+2026-02-12 17:19:30,630 - INFO - Git diff before:
+diff --git a/gin.go b/gin.go
+index a2e2e67..42b47d3 100644
+--- a/gin.go
++++ b/gin.go
+@@ -622,7 +622,7 @@ func (engine *Engine) handleHTTPRequest(c *Context) {
+ 				redirectTrailingSlash(c)
+ 				return
+ 			}
+-			if engine.RedirectFixedPath && redirectFixedPath(c, root, engine.RedirectFixedPath) {
++			if engine.RedirectFixedPath && redirectFixedPath(c, root, engine.RedirectTrailingSlash) {
+ 				return
+ 			}
+ 		}
+@@ -677,16 +677,40 @@ func redirectTrailingSlash(c *Context) {
+ 	redirectRequest(c)
+ }
+ 
+-func redirectFixedPath(c *Context, root *node, trailingSlash bool) bool {
++func redirectFixedPath(c *Context, root *node, redirectTrailingSlash bool) bool {
+ 	req := c.Request
+ 	rPath := req.URL.Path
++	cleanedPath := cleanPath(rPath)
+ 
+-	if fixedPath, ok := root.findCaseInsensitivePath(cleanPath(rPath), trailingSlash); ok {
+-		req.URL.Path = bytesconv.BytesToString(fixedPath)
+-		redirectRequest(c)
+-		return true
++	fixedPath, ok := root.findCaseInsensitivePath(cleanedPath, true)
++	if !ok {
++		return false
+ 	}
+-	return false
++
++	fixed := bytesconv.BytesToString(fixedPath)
++	if !redirectTrailingSlash && cleanedPath == rPath && onlyTrailingSlashChanged(cleanedPath, fixed) {
++		return false
++	}
++
++	req.URL.Path = fixed
++	redirectRequest(c)
++	return true
++}
++
++func onlyTrailingSlashChanged(a, b string) bool {
++	if a == b {
++		return false
++	}
++	ta, aSlash := trimTrailingSlash(a)
++	tb, bSlash := trimTrailingSlash(b)
++	return aSlash != bSlash && ta == tb
++}
++
++func trimTrailingSlash(p string) (string, bool) {
++	if len(p) > 1 && p[len(p)-1] == '/' {
++		return p[:len(p)-1], true
++	}
++	return p, false
+ }
+ 
+ func redirectRequest(c *Context) {
+2026-02-12 17:19:30,630 - INFO - Eval script for gin-gonic__gin-3227 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/gin-gonic__gin-3227/eval.sh; copying to container...
+2026-02-12 17:25:13,861 - INFO - Test runtime: 343.18 seconds
+2026-02-12 17:25:13,861 - INFO - Test output for gin-gonic__gin-3227 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/gin-gonic__gin-3227/test_output.txt
+2026-02-12 17:25:13,905 - INFO - Git diff after:
+diff --git a/gin.go b/gin.go
+index a2e2e67..42b47d3 100644
+--- a/gin.go
++++ b/gin.go
+@@ -622,7 +622,7 @@ func (engine *Engine) handleHTTPRequest(c *Context) {
+ 				redirectTrailingSlash(c)
+ 				return
+ 			}
+-			if engine.RedirectFixedPath && redirectFixedPath(c, root, engine.RedirectFixedPath) {
++			if engine.RedirectFixedPath && redirectFixedPath(c, root, engine.RedirectTrailingSlash) {
+ 				return
+ 			}
+ 		}
+@@ -677,16 +677,40 @@ func redirectTrailingSlash(c *Context) {
+ 	redirectRequest(c)
+ }
+ 
+-func redirectFixedPath(c *Context, root *node, trailingSlash bool) bool {
++func redirectFixedPath(c *Context, root *node, redirectTrailingSlash bool) bool {
+ 	req := c.Request
+ 	rPath := req.URL.Path
++	cleanedPath := cleanPath(rPath)
+ 
+-	if fixedPath, ok := root.findCaseInsensitivePath(cleanPath(rPath), trailingSlash); ok {
+-		req.URL.Path = bytesconv.BytesToString(fixedPath)
+-		redirectRequest(c)
+-		return true
++	fixedPath, ok := root.findCaseInsensitivePath(cleanedPath, true)
++	if !ok {
++		return false
+ 	}
+-	return false
++
++	fixed := bytesconv.BytesToString(fixedPath)
++	if !redirectTrailingSlash && cleanedPath == rPath && onlyTrailingSlashChanged(cleanedPath, fixed) {
++		return false
++	}
++
++	req.URL.Path = fixed
++	redirectRequest(c)
++	return true
++}
++
++func onlyTrailingSlashChanged(a, b string) bool {
++	if a == b {
++		return false
++	}
++	ta, aSlash := trimTrailingSlash(a)
++	tb, bSlash := trimTrailingSlash(b)
++	return aSlash != bSlash && ta == tb
++}
++
++func trimTrailingSlash(p string) (string, bool) {
++	if len(p) > 1 && p[len(p)-1] == '/' {
++		return p[:len(p)-1], true
++	}
++	return p, false
+ }
+ 
+ func redirectRequest(c *Context) {
+2026-02-12 17:25:13,905 - INFO - Grading answer for gin-gonic__gin-3227...
+2026-02-12 17:25:13,906 - INFO - report: {'gin-gonic__gin-3227': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': [], 'failure': ['TestRedirectTrailingSlash']}, 'PASS_TO_PASS': {'success': [], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for gin-gonic__gin-3227: resolved: False
+2026-02-12 17:25:13,906 - INFO - Attempting to stop container sweb.eval.gin-gonic__gin-3227.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:25:35,861 - INFO - Attempting to remove container sweb.eval.gin-gonic__gin-3227.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:25:37,711 - INFO - Container sweb.eval.gin-gonic__gin-3227.mini-v2-final-gpt-5-2-high removed.

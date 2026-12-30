@@ -1,0 +1,21 @@
+diff --git a/replacer.go b/replacer.go
+index 5d33b7f1..66fa7461 100644
+--- a/replacer.go
++++ b/replacer.go
+@@ -133,7 +133,15 @@ func (r *Replacer) replace(input, empty string,
+ 	treatUnknownAsEmpty, errOnEmpty, errOnUnknown bool,
+ 	f ReplacementFunc,
+ ) (string, error) {
+-	if !strings.Contains(input, string(phOpen)) {
++	// Fast path: if there's no placeholder opener, we can skip the more
++	// expensive scanning logic.
++	//
++	// However, escaped braces (\{ and \}) are also handled by the replacer
++	// so that users can write literal braces alongside placeholders (and in
++	// Caddyfile tokens without affecting block structure). If we returned
++	// early when the string contains only an escaped closing brace (e.g.
++	// "\\}"), then the escape would never be removed.
++	if !strings.Contains(input, string(phOpen)) && !strings.Contains(input, string([]rune{phEscape, phClose})) {
+ 		return input, nil
+ 	}
+ 

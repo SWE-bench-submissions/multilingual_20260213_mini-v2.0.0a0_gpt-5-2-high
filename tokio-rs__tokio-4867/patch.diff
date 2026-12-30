@@ -1,0 +1,45 @@
+diff --git a/tokio/src/sync/broadcast.rs b/tokio/src/sync/broadcast.rs
+index 69ede8f8..3f17c3be 100644
+--- a/tokio/src/sync/broadcast.rs
++++ b/tokio/src/sync/broadcast.rs
+@@ -786,10 +786,21 @@ impl<T> Receiver<T> {
+         if slot.pos != self.next {
+             let next_pos = slot.pos.wrapping_add(self.shared.buffer.len() as u64);
+ 
+-            // The receiver has read all current values in the channel and there
+-            // is no waiter to register
+-            if waiter.is_none() && next_pos == self.next {
+-                return Err(TryRecvError::Empty);
++            // The receiver has read all current values in the channel.
++            //
++            // If the channel is closed (no senders remain), then no further
++            // values can ever be produced and we can immediately report the
++            // closure.
++            if next_pos == self.next {
++                if self.shared.num_tx.load(SeqCst) == 0 {
++                    return Err(TryRecvError::Closed);
++                }
++
++                // No waiter to register, so simply report that the channel is
++                // currently empty.
++                if waiter.is_none() {
++                    return Err(TryRecvError::Empty);
++                }
+             }
+ 
+             // Release the `slot` lock before attempting to acquire the `tail`
+@@ -813,6 +824,14 @@ impl<T> Receiver<T> {
+                 let next_pos = slot.pos.wrapping_add(self.shared.buffer.len() as u64);
+ 
+                 if next_pos == self.next {
++                    // All messages have been received.
++                    //
++                    // If the channel is closed, then there will never be any
++                    // more messages to wake the task.
++                    if tail.closed {
++                        return Err(TryRecvError::Closed);
++                    }
++
+                     // Store the waker
+                     if let Some((waiter, waker)) = waiter {
+                         // Safety: called while locked.

@@ -1,0 +1,40 @@
+diff --git a/src/Fixer/PhpTag/BlankLineAfterOpeningTagFixer.php b/src/Fixer/PhpTag/BlankLineAfterOpeningTagFixer.php
+index d4af8196e..ecb11bb6f 100644
+--- a/src/Fixer/PhpTag/BlankLineAfterOpeningTagFixer.php
++++ b/src/Fixer/PhpTag/BlankLineAfterOpeningTagFixer.php
+@@ -57,7 +57,11 @@ protected function applyFix(\SplFileInfo $file, Tokens $tokens): void
+ 
+         $newlineFound = false;
+         foreach ($tokens as $token) {
+-            if (($token->isWhitespace() || $token->isGivenKind(T_OPEN_TAG)) && str_contains($token->getContent(), "\n")) {
++            if ($token->isGivenKind(T_CLOSE_TAG)) {
++                continue;
++            }
++
++            if (str_contains($token->getContent(), "\n")) {
+                 $newlineFound = true;
+ 
+                 break;
+@@ -77,12 +81,18 @@ protected function applyFix(\SplFileInfo $file, Tokens $tokens): void
+         }
+ 
+         $newLineIndex = $openTagIndex + 1;
+-        if (isset($tokens[$newLineIndex]) && !str_contains($tokens[$newLineIndex]->getContent(), "\n")) {
+-            if ($tokens[$newLineIndex]->isWhitespace()) {
++        if (!isset($tokens[$newLineIndex])) {
++            return;
++        }
++
++        if ($tokens[$newLineIndex]->isWhitespace()) {
++            if (!str_contains($tokens[$newLineIndex]->getContent(), "\n")) {
+                 $tokens[$newLineIndex] = new Token([T_WHITESPACE, $lineEnding.$tokens[$newLineIndex]->getContent()]);
+-            } else {
+-                $tokens->insertAt($newLineIndex, new Token([T_WHITESPACE, $lineEnding]));
+             }
++
++            return;
+         }
++
++        $tokens->insertAt($newLineIndex, new Token([T_WHITESPACE, $lineEnding]));
+     }
+ }

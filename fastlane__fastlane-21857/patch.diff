@@ -1,0 +1,50 @@
+diff --git a/fastlane_core/lib/fastlane_core/print_table.rb b/fastlane_core/lib/fastlane_core/print_table.rb
+index 622350d20..cc0ca6ef7 100644
+--- a/fastlane_core/lib/fastlane_core/print_table.rb
++++ b/fastlane_core/lib/fastlane_core/print_table.rb
+@@ -4,6 +4,36 @@ require_relative 'helper'
+ module FastlaneCore
+   class PrintTable
+     class << self
++
++      # terminal-table assumes String values are valid UTF-8 when rendering cells.
++      # In reality, we may collect values from external tools that return Strings that are
++      # tagged as UTF-8 but contain invalid byte sequences (or strings in other encodings).
++      #
++      # If we pass those strings through, terminal-table may raise an ArgumentError like
++      # `invalid byte sequence in UTF-8` while calling `split(/\n/)`.
++      def sanitize_table_value(value)
++        return value if value.nil?
++
++        string_value = value.kind_of?(String) ? value : value.to_s
++
++        # Avoid allocations for the common case
++        return value if string_value.encoding == Encoding::UTF_8 && string_value.valid_encoding?
++
++        begin
++          string_value.encode(Encoding::UTF_8, invalid: :replace, undef: :replace, replace: "�")
++        rescue Encoding::ConverterNotFoundError, Encoding::UndefinedConversionError, Encoding::InvalidByteSequenceError
++          # As a last resort, treat the value as raw bytes and still produce a valid UTF-8 string
++          string_value.dup.force_encoding(Encoding::ASCII_8BIT).encode(Encoding::UTF_8, invalid: :replace, undef: :replace, replace: "�")
++        end
++      end
++
++      def sanitize_rows(rows)
++        rows.map do |row|
++          next row unless row.respond_to?(:map)
++          row.map { |column| sanitize_table_value(column) }
++        end
++      end
++
+       # This method prints out all the user inputs in a nice table. Useful to summarize the run
+       # You can pass an array to `hide_keys` if you don't want certain elements to show up (symbols or strings)
+       # You can pass an array to `mask_keys` if you want to mask certain elements (symbols or strings)
+@@ -87,6 +117,8 @@ module FastlaneCore
+       end
+ 
+       def transform_output(rows, transform: :newline)
++        rows = sanitize_rows(rows)
++
+         return rows unless should_transform?
+ 
+         require 'fastlane_core/string_filters'

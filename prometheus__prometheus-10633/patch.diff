@@ -1,0 +1,95 @@
+diff --git a/discovery/puppetdb/resources.go b/discovery/puppetdb/resources.go
+index 27792b646..86a58f3ec 100644
+--- a/discovery/puppetdb/resources.go
++++ b/discovery/puppetdb/resources.go
+@@ -14,6 +14,7 @@
+ package puppetdb
+ 
+ import (
++	"encoding/json"
+ 	"strconv"
+ 	"strings"
+ 
+@@ -36,16 +37,49 @@ type Resource struct {
+ 
+ type Parameters map[string]interface{}
+ 
++func parameterScalarToString(v interface{}) (string, bool) {
++	switch v := v.(type) {
++	case string:
++		return v, true
++	case bool:
++		return strconv.FormatBool(v), true
++	case int:
++		return strconv.FormatInt(int64(v), 10), true
++	case int8:
++		return strconv.FormatInt(int64(v), 10), true
++	case int16:
++		return strconv.FormatInt(int64(v), 10), true
++	case int32:
++		return strconv.FormatInt(int64(v), 10), true
++	case int64:
++		return strconv.FormatInt(v, 10), true
++	case uint:
++		return strconv.FormatUint(uint64(v), 10), true
++	case uint8:
++		return strconv.FormatUint(uint64(v), 10), true
++	case uint16:
++		return strconv.FormatUint(uint64(v), 10), true
++	case uint32:
++		return strconv.FormatUint(uint64(v), 10), true
++	case uint64:
++		return strconv.FormatUint(v, 10), true
++	case float32:
++		return strconv.FormatFloat(float64(v), 'f', -1, 32), true
++	case float64:
++		return strconv.FormatFloat(v, 'f', -1, 64), true
++	case json.Number:
++		return v.String(), true
++	default:
++		return "", false
++	}
++}
++
+ func (p *Parameters) toLabels() model.LabelSet {
+ 	labels := model.LabelSet{}
+ 
+ 	for k, v := range *p {
+ 		var labelValue string
+ 		switch value := v.(type) {
+-		case string:
+-			labelValue = value
+-		case bool:
+-			labelValue = strconv.FormatBool(value)
+ 		case []string:
+ 			labelValue = separator + strings.Join(value, separator) + separator
+ 		case []interface{}:
+@@ -54,11 +88,11 @@ func (p *Parameters) toLabels() model.LabelSet {
+ 			}
+ 			values := make([]string, len(value))
+ 			for i, v := range value {
++				if scalar, ok := parameterScalarToString(v); ok {
++					values[i] = scalar
++					continue
++				}
+ 				switch value := v.(type) {
+-				case string:
+-					values[i] = value
+-				case bool:
+-					values[i] = strconv.FormatBool(value)
+ 				case []string:
+ 					values[i] = separator + strings.Join(value, separator) + separator
+ 				}
+@@ -71,7 +105,11 @@ func (p *Parameters) toLabels() model.LabelSet {
+ 				labels[model.LabelName(prefix)+subk] = subv
+ 			}
+ 		default:
+-			continue
++			scalar, ok := parameterScalarToString(value)
++			if !ok {
++				continue
++			}
++			labelValue = scalar
+ 		}
+ 		if labelValue == "" {
+ 			continue

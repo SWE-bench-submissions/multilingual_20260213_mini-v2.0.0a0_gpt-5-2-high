@@ -1,0 +1,71 @@
+diff --git a/docs/content/manual/manual.yml b/docs/content/manual/manual.yml
+index b823c41..78f57ef 100644
+--- a/docs/content/manual/manual.yml
++++ b/docs/content/manual/manual.yml
+@@ -201,8 +201,9 @@ sections:
+ 
+       * `--nul-output` / `-0`:
+ 
+-        Like `-r` but jq will print NUL instead of newline after each output.
++        Print NUL instead of newline after each output.
+         This can be useful when the values being output can contain newlines.
++        This option does not imply `-r`; combine with `-r` for raw strings.
+ 
+       * `-f filename` / `--from-file filename`:
+ 
+diff --git a/jq.1.prebuilt b/jq.1.prebuilt
+index 3205789..2a45dc5 100644
+--- a/jq.1.prebuilt
++++ b/jq.1.prebuilt
+@@ -146,7 +146,7 @@ Like \fB\-r\fR but jq won\'t print a newline after each output\.
+ \fB\-\-nul\-output\fR / \fB\-0\fR:
+ .
+ .IP
+-Like \fB\-r\fR but jq will print NUL instead of newline after each output\. This can be useful when the values being output can contain newlines\.
++Print NUL instead of newline after each output\. This can be useful when the values being output can contain newlines\. This option does not imply \fB\-r\fR; combine with \fB\-r\fR for raw strings\.
+ .
+ .TP
+ \fB\-f filename\fR / \fB\-\-from\-file filename\fR:
+diff --git a/src/main.c b/src/main.c
+index cabe6ec..ee59ff4 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -76,6 +76,7 @@ static void usage(int code, int keep_it_short) {
+       "  -e               set the exit status code based on the output;\n"
+       "  -s               read (slurp) all inputs into an array; apply filter to it;\n"
+       "  -r               output raw strings, not JSON texts;\n"
++      "  -0               output NUL after each output instead of newline;\n"
+       "  -R               read raw strings, not JSON texts;\n"
+       "  -C               colorize JSON;\n"
+       "  -M               monochrome (don't colorize JSON);\n"
+@@ -105,7 +106,16 @@ static void die() {
+ 
+ 
+ static int isoptish(const char* text) {
+-  return text[0] == '-' && (text[1] == '-' || isalpha(text[1]));
++  /*
++   * Treat -0 specially as an option.
++   *
++   * jq programs can start with a minus sign followed by a digit (e.g., -1,
++   * -0.1). Those should not be considered options because jq requires the
++   * filter to appear before the `--` end-of-options marker.
++   */
++  return text[0] == '-' &&
++         (text[1] == '-' || isalpha((unsigned char)text[1]) ||
++          (text[1] == '0' && text[2] == '\0'));
+ }
+ 
+ static int isoption(const char* text, char shortopt, const char* longopt, size_t *short_opts) {
+@@ -400,7 +410,11 @@ int main(int argc, char* argv[]) {
+         if (!short_opts) continue;
+       }
+       if (isoption(argv[i], '0', "nul-output", &short_opts)) {
+-        options |= RAW_OUTPUT | RAW_NO_LF | RAW_NUL;
++        /*
++         * Use NUL as output separator (instead of LF) without implying
++         * raw-string output.
++         */
++        options |= RAW_NO_LF | RAW_NUL;
+         if (!short_opts) continue;
+       }
+       if (isoption(argv[i], 'b', "binary", &short_opts)) {

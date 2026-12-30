@@ -1,0 +1,221 @@
+2026-02-12 17:46:53,635 - INFO - Creating container for rubocop__rubocop-13668...
+2026-02-12 17:47:00,147 - INFO - Container for rubocop__rubocop-13668 created: 72b450796d2b5bc5b900503d8e64c030f8996c0799609277460c0760165873d6
+2026-02-12 17:47:00,668 - INFO - Container for rubocop__rubocop-13668 started: 72b450796d2b5bc5b900503d8e64c030f8996c0799609277460c0760165873d6
+2026-02-12 17:47:00,669 - INFO - Intermediate patch for rubocop__rubocop-13668 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/rubocop__rubocop-13668/patch.diff, now applying to container...
+2026-02-12 17:47:00,780 - INFO - >>>>> Applied Patch:
+Checking patch lib/rubocop/cop/style/sole_nested_conditional.rb...
+Applied patch lib/rubocop/cop/style/sole_nested_conditional.rb cleanly.
+
+2026-02-12 17:47:00,986 - INFO - Git diff before:
+diff --git a/lib/rubocop/cop/style/sole_nested_conditional.rb b/lib/rubocop/cop/style/sole_nested_conditional.rb
+index fe5ae21c9..1b22315b8 100644
+--- a/lib/rubocop/cop/style/sole_nested_conditional.rb
++++ b/lib/rubocop/cop/style/sole_nested_conditional.rb
+@@ -113,11 +113,10 @@ module RuboCop
+           outer_condition = node.condition
+           correct_outer_condition(corrector, outer_condition)
+ 
+-          and_operator = if_branch.unless? ? ' && !' : ' && '
+           if if_branch.modifier_form?
+-            correct_for_guard_condition_style(corrector, outer_condition, if_branch, and_operator)
++            correct_for_guard_condition_style(corrector, outer_condition, if_branch)
+           else
+-            correct_for_basic_condition_style(corrector, node, if_branch, and_operator)
++            correct_for_basic_condition_style(corrector, node, if_branch)
+             correct_for_comment(corrector, node, if_branch)
+           end
+         end
+@@ -133,23 +132,28 @@ module RuboCop
+           insert_bang(corrector, node, is_modify_form)
+         end
+ 
+-        def correct_for_guard_condition_style(corrector, outer_condition, if_branch, and_operator)
++        def correct_for_guard_condition_style(corrector, outer_condition, if_branch)
+           condition = if_branch.condition
+-          corrector.insert_after(outer_condition, "#{and_operator}#{replace_condition(condition)}")
++          corrector.insert_after(outer_condition, " && #{merged_condition_source(if_branch)}")
+ 
+           range = range_between(if_branch.loc.keyword.begin_pos, condition.source_range.end_pos)
+           corrector.remove(range_with_surrounding_space(range, newlines: false))
+           corrector.remove(if_branch.loc.keyword)
+         end
+ 
+-        def correct_for_basic_condition_style(corrector, node, if_branch, and_operator)
++        def correct_for_basic_condition_style(corrector, node, if_branch)
++          condition = if_branch.condition
+           range = range_between(
+-            node.condition.source_range.end_pos, if_branch.condition.source_range.begin_pos
++            node.condition.source_range.end_pos, condition.source_range.begin_pos
+           )
+-          corrector.replace(range, and_operator)
++          corrector.replace(range, ' && ')
+           corrector.remove(range_by_whole_lines(node.loc.end, include_final_newline: true))
+ 
+-          wrap_condition(corrector, if_branch.condition)
++          if if_branch.unless?
++            corrector.replace(condition, negate_condition_source(condition))
++          else
++            wrap_condition(corrector, condition)
++          end
+         end
+ 
+         def wrap_condition(corrector, condition)
+@@ -170,14 +174,45 @@ module RuboCop
+ 
+         def correct_for_outer_condition_modify_form_style(corrector, node, if_branch)
+           condition = if_branch.condition
+-          corrector.insert_before(condition,
+-                                  "#{'!' if node.unless?}#{replace_condition(node.condition)} && ")
++          outer_condition_source =
++            node.unless? ? negate_condition_source(node.condition) : replace_condition(node.condition)
++
++          corrector.insert_before(condition, "#{outer_condition_source} && ")
+ 
+           corrector.remove(node.condition)
+           corrector.remove(range_with_surrounding_space(node.loc.keyword, newlines: false))
+           corrector.replace(if_branch.loc.keyword, 'if')
+         end
+ 
++        def merged_condition_source(if_branch)
++          condition = if_branch.condition
++
++          if if_branch.unless?
++            negate_condition_source(condition)
++          else
++            replace_condition(condition)
++          end
++        end
++
++        def negate_condition_source(condition)
++          replacement = replace_condition(condition)
++
++          if require_parentheses_for_negation?(condition) && !parenthesized_source?(replacement)
++            "!(#{replacement})"
++          else
++            "!#{replacement}"
++          end
++        end
++
++        def require_parentheses_for_negation?(condition)
++          condition.and_type? || condition.or_type? || condition.assignment? ||
++            (condition.send_type? && condition.operator_method? && !condition.method?(:[]))
++        end
++
++        def parenthesized_source?(source)
++          source.start_with?('(') && source.end_with?(')')
++        end
++
+         def correct_for_comment(corrector, node, if_branch)
+           comments = processed_source.ast_with_comments[if_branch].select do |comment|
+             comment.loc.line < if_branch.condition.first_line
+2026-02-12 17:47:00,987 - INFO - Eval script for rubocop__rubocop-13668 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/rubocop__rubocop-13668/eval.sh; copying to container...
+2026-02-12 17:47:03,544 - INFO - Test runtime: 2.52 seconds
+2026-02-12 17:47:03,544 - INFO - Test output for rubocop__rubocop-13668 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/rubocop__rubocop-13668/test_output.txt
+2026-02-12 17:47:03,587 - INFO - Git diff after:
+diff --git a/lib/rubocop/cop/style/sole_nested_conditional.rb b/lib/rubocop/cop/style/sole_nested_conditional.rb
+index fe5ae21c9..1b22315b8 100644
+--- a/lib/rubocop/cop/style/sole_nested_conditional.rb
++++ b/lib/rubocop/cop/style/sole_nested_conditional.rb
+@@ -113,11 +113,10 @@ module RuboCop
+           outer_condition = node.condition
+           correct_outer_condition(corrector, outer_condition)
+ 
+-          and_operator = if_branch.unless? ? ' && !' : ' && '
+           if if_branch.modifier_form?
+-            correct_for_guard_condition_style(corrector, outer_condition, if_branch, and_operator)
++            correct_for_guard_condition_style(corrector, outer_condition, if_branch)
+           else
+-            correct_for_basic_condition_style(corrector, node, if_branch, and_operator)
++            correct_for_basic_condition_style(corrector, node, if_branch)
+             correct_for_comment(corrector, node, if_branch)
+           end
+         end
+@@ -133,23 +132,28 @@ module RuboCop
+           insert_bang(corrector, node, is_modify_form)
+         end
+ 
+-        def correct_for_guard_condition_style(corrector, outer_condition, if_branch, and_operator)
++        def correct_for_guard_condition_style(corrector, outer_condition, if_branch)
+           condition = if_branch.condition
+-          corrector.insert_after(outer_condition, "#{and_operator}#{replace_condition(condition)}")
++          corrector.insert_after(outer_condition, " && #{merged_condition_source(if_branch)}")
+ 
+           range = range_between(if_branch.loc.keyword.begin_pos, condition.source_range.end_pos)
+           corrector.remove(range_with_surrounding_space(range, newlines: false))
+           corrector.remove(if_branch.loc.keyword)
+         end
+ 
+-        def correct_for_basic_condition_style(corrector, node, if_branch, and_operator)
++        def correct_for_basic_condition_style(corrector, node, if_branch)
++          condition = if_branch.condition
+           range = range_between(
+-            node.condition.source_range.end_pos, if_branch.condition.source_range.begin_pos
++            node.condition.source_range.end_pos, condition.source_range.begin_pos
+           )
+-          corrector.replace(range, and_operator)
++          corrector.replace(range, ' && ')
+           corrector.remove(range_by_whole_lines(node.loc.end, include_final_newline: true))
+ 
+-          wrap_condition(corrector, if_branch.condition)
++          if if_branch.unless?
++            corrector.replace(condition, negate_condition_source(condition))
++          else
++            wrap_condition(corrector, condition)
++          end
+         end
+ 
+         def wrap_condition(corrector, condition)
+@@ -170,14 +174,45 @@ module RuboCop
+ 
+         def correct_for_outer_condition_modify_form_style(corrector, node, if_branch)
+           condition = if_branch.condition
+-          corrector.insert_before(condition,
+-                                  "#{'!' if node.unless?}#{replace_condition(node.condition)} && ")
++          outer_condition_source =
++            node.unless? ? negate_condition_source(node.condition) : replace_condition(node.condition)
++
++          corrector.insert_before(condition, "#{outer_condition_source} && ")
+ 
+           corrector.remove(node.condition)
+           corrector.remove(range_with_surrounding_space(node.loc.keyword, newlines: false))
+           corrector.replace(if_branch.loc.keyword, 'if')
+         end
+ 
++        def merged_condition_source(if_branch)
++          condition = if_branch.condition
++
++          if if_branch.unless?
++            negate_condition_source(condition)
++          else
++            replace_condition(condition)
++          end
++        end
++
++        def negate_condition_source(condition)
++          replacement = replace_condition(condition)
++
++          if require_parentheses_for_negation?(condition) && !parenthesized_source?(replacement)
++            "!(#{replacement})"
++          else
++            "!#{replacement}"
++          end
++        end
++
++        def require_parentheses_for_negation?(condition)
++          condition.and_type? || condition.or_type? || condition.assignment? ||
++            (condition.send_type? && condition.operator_method? && !condition.method?(:[]))
++        end
++
++        def parenthesized_source?(source)
++          source.start_with?('(') && source.end_with?(')')
++        end
++
+         def correct_for_comment(corrector, node, if_branch)
+           comments = processed_source.ast_with_comments[if_branch].select do |comment|
+             comment.loc.line < if_branch.condition.first_line
+2026-02-12 17:47:03,588 - INFO - Grading answer for rubocop__rubocop-13668...
+2026-02-12 17:47:03,588 - INFO - report: {'rubocop__rubocop-13668': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': [], 'failure': ['registers an offense and corrects when using `unless` and `===` without parens in the outer condition and nested modifier condition']}, 'PASS_TO_PASS': {'success': ['does not register an offense for nested conditionals when outer conditional has an `else` branch', 'does not register an offense when nested conditional has an `else` branch', 'does not register an offense when no nested conditionals', 'does not register an offense when using nested conditional is not the whole body', 'does not register an offense when using nested conditional within `elsif`', 'does not register an offense when using nested modifier conditional', 'does not register an offense when using nested modifier on value assigned in multiple conditions', 'does not register an offense when using nested modifier on value assigned in single condition', 'does not register an offense when using nested ternary within conditional', 'registers an offense and corrects', 'registers an offense and corrects for multiple nested conditionals', 'registers an offense and corrects for multiple nested conditionals with using method call outer condition by omitting parentheses', 'registers an offense and corrects when `if` foo && bar do_something end `if` baz', 'registers an offense and corrects when `if` foo && bar do_something end `unless` baz', 'registers an offense and corrects when `if` foo do_something end `if` bar', 'registers an offense and corrects when `if` foo do_something end `if` bar && baz', 'registers an offense and corrects when `if` foo do_something end `unless` bar', 'registers an offense and corrects when `if` foo do_something end `unless` bar && baz', 'registers an offense and corrects when `unless` foo && bar do_something end `if` baz', 'registers an offense and corrects when `unless` foo do_something end `if` bar', 'registers an offense and corrects when comment is in an empty nested `if` body', 'registers an offense and corrects when nested `||` operator condition', 'registers an offense and corrects when nested `||` operator modifier condition', 'registers an offense and corrects when there are outer and inline comments', 'registers an offense and corrects when using `unless` and `&&` without parens in the outer condition and nested modifier condition', 'registers an offense and corrects when using `unless` and `||` and parens in the outer condition and nested modifier condition', 'registers an offense and corrects when using `unless` and `||` without parens in the outer condition and nested modifier condition', 'registers an offense and corrects when using `unless` and method arguments with parentheses in the outer condition and nested modifier condition', 'registers an offense and corrects when using `unless` and method arguments without parentheses in the outer condition and nested modifier condition', 'registers an offense and corrects when using `unless` and multiple method arguments with parenthesesin the outer condition and nested modifier condition', 'registers an offense and corrects when using `||` in the outer condition', 'registers an offense and corrects when using `||` in the outer condition and nested modifier condition', 'registers an offense and corrects when using guard conditional with outer comment', 'registers an offense and corrects when using nested `if` modifier conditional', 'registers an offense and corrects when using nested `if` within `if foo = bar`', 'registers an offense and corrects when using nested `if` within `if`', 'registers an offense and corrects when using nested `if` within `unless foo == bar`', 'registers an offense and corrects when using nested `if` within `unless`', 'registers an offense and corrects when using nested `unless` modifier conditional', 'registers an offense and corrects when using nested `unless` modifier multiple conditional', 'registers an offense and corrects when using nested `unless` modifier with a single expression condition', 'registers an offense and corrects when using nested `unless` within `if`', 'registers an offense and corrects when using nested `unless` within `unless`', 'registers an offense and corrects when using nested conditional and branch contains a comment'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for rubocop__rubocop-13668: resolved: False
+2026-02-12 17:47:03,588 - INFO - Attempting to stop container sweb.eval.rubocop__rubocop-13668.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:47:21,256 - INFO - Attempting to remove container sweb.eval.rubocop__rubocop-13668.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:47:22,503 - INFO - Container sweb.eval.rubocop__rubocop-13668.mini-v2-final-gpt-5-2-high removed.

@@ -1,0 +1,2403 @@
+{
+  "info": {
+    "model_stats": {
+      "instance_cost": 0.26438090000000003,
+      "api_calls": 20
+    },
+    "config": {
+      "agent": {
+        "system_template": "You are a helpful assistant that can interact with a computer shell to solve programming tasks.\n",
+        "instance_template": "<pr_description>\nConsider the following PR description:\n{{task}}\n</pr_description>\n\n<instructions>\n# Task Instructions\n\n## Overview\n\nYou're a software engineer interacting continuously with a computer by submitting commands.\nYou'll be helping implement necessary changes to meet requirements in the PR description.\nYour task is specifically to make changes to non-test files in the current directory in order to fix the issue described in the PR description in a way that is general and consistent with the codebase.\n<IMPORTANT>This is an interactive process where you will think and issue AT LEAST ONE command, see the result, then think and issue your next command(s).</important>\n\nFor each response:\n\n1. Include a THOUGHT section explaining your reasoning and what you're trying to accomplish\n2. Provide one or more bash tool calls to execute\n\n## Important Boundaries\n\n- MODIFY: Regular source code files in /testbed (this is the working directory for all your subsequent commands)\n- DO NOT MODIFY: Tests, configuration files (pyproject.toml, setup.cfg, etc.)\n\n## Recommended Workflow\n\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n\n## Command Execution Rules\n\nYou are operating in an environment where\n\n1. You issue at least one command\n3. The system executes the command(s) in a subshell\n4. You see the result(s)\n5. You write your next command(s)\n\nEach response should include:\n\n1. **Reasoning text** where you explain your analysis and plan\n2. At least one tool call with your command\n\n**CRITICAL REQUIREMENTS:**\n\n- Your response SHOULD include reasoning text explaining what you're doing\n- Your response MUST include AT LEAST ONE bash tool call. You can make MULTIPLE tool calls in a single response when the commands are independent (e.g., searching multiple files, reading different parts of the codebase).\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n\nExample of a CORRECT response:\n<example_response>\nI need to understand the Builder-related code. Let me find relevant files and check the project structure.\n\n[Makes multiple bash tool calls: {\"command\": \"ls -la\"}, {\"command\": \"find src -name '*.java' | grep -i builder\"}, {\"command\": \"cat README.md | head -50\"}]\n</example_response>\n\n## Environment Details\n\n- You have a full Linux shell environment\n- Always use non-interactive flags (-y, -f) for commands\n- Avoid interactive tools like vi, nano, or any that require user input\n- You can use bash commands or invoke any tool that is available in the environment\n- You can also create new tools or scripts to help you with the task\n- If a tool isn't available, you can also install it\n\n## Submission\n\nWhen you've completed your work, you MUST submit your changes as a git patch.\nFollow these steps IN ORDER, with SEPARATE commands:\n\nStep 1: Create the patch file\nRun `git diff -- path/to/file1 path/to/file2 > patch.txt` listing only the source files you modified.\nDo NOT commit your changes.\n\n<IMPORTANT>\nThe patch must only contain changes to the specific source files you modified to fix the issue.\nDo not submit file creations or changes to any of the following files:\n\n- test and reproduction files\n- helper scripts, tests, or tools that you created\n- installation, build, packaging, configuration, or setup scripts unless they are directly part of the issue you were fixing (you can assume that the environment is already set up for your client)\n- binary or compiled files\n</IMPORTANT>\n\nStep 2: Verify your patch\nInspect patch.txt to confirm it only contains your intended changes and headers show `--- a/` and `+++ b/` paths.\n\nStep 3: Submit (EXACT command required)\nYou MUST use this EXACT command to submit:\n\n```bash\necho COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\n```\n\nIf the command fails (nonzero exit status), it will not submit.\n\n<CRITICAL>\n- Creating/viewing the patch and submitting it MUST be separate commands (not combined with &&).\n- If you modify patch.txt after verifying, you SHOULD verify again before submitting.\n- You CANNOT continue working (reading, editing, testing) in any way on this task after submitting.\n</CRITICAL>\n</instructions>\n",
+        "step_limit": 250,
+        "cost_limit": 3.0,
+        "output_path": null
+      },
+      "agent_type": "minisweagent.run.benchmarks.swebench.ProgressTrackingAgent",
+      "model": {
+        "model_name": "openai/gpt-5.2-2025-12-11",
+        "model_kwargs": {
+          "drop_params": true,
+          "temperature": null,
+          "parallel_tool_calls": true,
+          "reasoning": {
+            "effort": "high"
+          },
+          "text": {
+            "verbosity": "medium"
+          }
+        },
+        "litellm_model_registry": null,
+        "set_cache_control": null,
+        "cost_tracking": "default",
+        "format_error_template": "Tool call error. Every response needs to use the 'bash' tool at least once to execute commands.\n\nCall the bash tool with your command as the argument:\n- Tool: bash\n- Arguments: {\"command\": \"your_command_here\"}\n\nIf you have completed your assignment, please consult the first message about how to\nsubmit your solution (you will not be able to continue working on this task after that).\n",
+        "observation_template": "{%- if output.exception_info %}Exception: {{ output.exception_info }}\n{% endif -%}\n{%- if output.output | length < 10000 -%}\n{{ output.output }}\n{%- else -%}\n{{ output.output[:5000] }}\n... [{{ output.output | length - 10000 }} characters elided] ...\n{{ output.output[-5000:] }}\n{%- endif -%}\n[exit code {{ output.returncode }}]\n",
+        "multimodal_regex": ""
+      },
+      "model_type": "minisweagent.models.litellm_response_model.LitellmResponseModel",
+      "environment": {
+        "image": "docker.io/swebench/sweb.eval.x86_64.gin-gonic_1776_gin-3820:latest",
+        "cwd": "/testbed",
+        "env": {
+          "PAGER": "cat",
+          "MANPAGER": "cat",
+          "LESS": "-R",
+          "PIP_PROGRESS_BAR": "off",
+          "TQDM_DISABLE": "1"
+        },
+        "forward_env": [],
+        "timeout": 60,
+        "executable": "docker",
+        "run_args": [
+          "--rm"
+        ],
+        "container_timeout": "2h",
+        "pull_timeout": 300,
+        "interpreter": [
+          "bash",
+          "-lc"
+        ]
+      },
+      "environment_type": "minisweagent.environments.docker.DockerEnvironment"
+    },
+    "mini_version": "2.0.0",
+    "exit_status": "Submitted",
+    "submission": "diff --git a/binding/multipart_form_mapping.go b/binding/multipart_form_mapping.go\nindex 4ebe832..b035716 100644\n--- a/binding/multipart_form_mapping.go\n+++ b/binding/multipart_form_mapping.go\n@@ -21,10 +21,28 @@ var (\n \n \t// ErrMultiFileHeaderLenInvalid array for []*multipart.FileHeader len invalid\n \tErrMultiFileHeaderLenInvalid = errors.New(\"unsupported len of array for []*multipart.FileHeader\")\n+\n+\tmultipartFileHeaderType = reflect.TypeOf(multipart.FileHeader{})\n )\n \n // TrySet tries to set a value by the multipart request with the binding a form file\n func (r *multipartRequest) TrySet(value reflect.Value, field reflect.StructField, key string, opt setOptions) (bool, error) {\n+\t// multipart.FileHeader is a special case.\n+\t//\n+\t// When browsers send a multipart field for a file input without selecting a file,\n+\t// the part can be represented with filename=\"\". In this case net/http may expose\n+\t// it as a regular form value (MultipartForm.Value) rather than MultipartForm.File.\n+\t//\n+\t// Treating such an empty value as JSON (the default behavior for struct fields)\n+\t// results in an error like: \"unexpected end of JSON input\".\n+\tif isMultipartFileHeaderValue(value) {\n+\t\tfiles := filterEmptyMultipartFiles(r.MultipartForm.File[key])\n+\t\tif len(files) == 0 {\n+\t\t\treturn false, nil\n+\t\t}\n+\t\treturn setByMultipartFormFile(value, field, files)\n+\t}\n+\n \tif files := r.MultipartForm.File[key]; len(files) != 0 {\n \t\treturn setByMultipartFormFile(value, field, files)\n \t}\n@@ -32,6 +50,45 @@ func (r *multipartRequest) TrySet(value reflect.Value, field reflect.StructField\n \treturn setByForm(value, field, r.MultipartForm.Value, key, opt)\n }\n \n+func isMultipartFileHeaderValue(value reflect.Value) bool {\n+\tt := value.Type()\n+\tfor t.Kind() == reflect.Ptr {\n+\t\tt = t.Elem()\n+\t}\n+\n+\tif t == multipartFileHeaderType {\n+\t\treturn true\n+\t}\n+\n+\tswitch t.Kind() {\n+\tcase reflect.Slice, reflect.Array:\n+\t\tet := t.Elem()\n+\t\tfor et.Kind() == reflect.Ptr {\n+\t\t\tet = et.Elem()\n+\t\t}\n+\t\treturn et == multipartFileHeaderType\n+\tdefault:\n+\t\treturn false\n+\t}\n+}\n+\n+func filterEmptyMultipartFiles(files []*multipart.FileHeader) []*multipart.FileHeader {\n+\tif len(files) == 0 {\n+\t\treturn files\n+\t}\n+\n+\tn := 0\n+\tfor i := range files {\n+\t\tfh := files[i]\n+\t\tif fh == nil || fh.Filename == \"\" {\n+\t\t\tcontinue\n+\t\t}\n+\t\tfiles[n] = fh\n+\t\tn++\n+\t}\n+\treturn files[:n]\n+}\n+\n func setByMultipartFormFile(value reflect.Value, field reflect.StructField, files []*multipart.FileHeader) (isSet bool, err error) {\n \tswitch value.Kind() {\n \tcase reflect.Ptr:\n"
+  },
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are a helpful assistant that can interact with a computer shell to solve programming tasks."
+    },
+    {
+      "role": "user",
+      "content": "<pr_description>\nConsider the following PR description:\nBinding a non mandatory file parameter will directly result in an error message\n- With issues:\r\n  - Use the search tool before opening a new issue.\r\n  - Please provide source code and commit sha if you found a bug.\r\n  - Review existing issues and provide feedback or react to them.\r\n\r\n## Description\r\n\r\nBind a a non mandatory file parameter will report an error. \r\n\r\n## How to reproduce\r\n \r\n```\r\n\r\npackage main\r\n\r\nimport (\r\n\t\"fmt\"\r\n\t\"github.com/gin-gonic/gin\"\r\n\t\"mime/multipart\"\r\n\t\"net/http\"\r\n)\r\n\r\nvar html = `<!doctype html>\r\n<html lang=\"en\">\r\n<head>\r\n    <meta charset=\"utf-8\">\r\n    <title>File binding</title>\r\n</head>\r\n<body>\r\n<h1>Bind file with fields</h1>\r\n<form action=\"/upload\" method=\"post\" enctype=\"multipart/form-data\">\r\n    Name: <input type=\"text\" name=\"name\"><br>\r\n    Email: <input type=\"email\" name=\"email\"><br>\r\n    File: <input type=\"file\" name=\"file\"><br><br>\r\n    <input type=\"submit\" value=\"Submit\">\r\n</form>\r\n</body>`\r\n\r\ntype BindFile struct {\r\n\tName  string                `form:\"name\" binding:\"required\"`\r\n\tEmail string                `form:\"email\" binding:\"required\"`\r\n\tFile  *multipart.FileHeader `form:\"file\" `\r\n}\r\n\r\nfunc main() {\r\n\trouter := gin.Default()\r\n\t// Set a lower memory limit for multipart forms (default is 32 MiB)\r\n\trouter.GET(\"/\", func(ctx *gin.Context) {\r\n\t\tctx.Header(\"Content-Type\", \"text/html\")\r\n\t\tctx.String(200, html)\r\n\t})\r\n\trouter.POST(\"/upload\", func(c *gin.Context) {\r\n\t\tvar bindFile BindFile\r\n\t\tif err := c.ShouldBind(&bindFile); err != nil {\r\n\t\t\t// will report an error when file is not uploaded.\r\n\t\t\t// Can we set it a nil pointer by default ?\r\n\t\t\tc.String(http.StatusBadRequest, fmt.Sprintf(\"err: %s\", err.Error()))\r\n\t\t\treturn\r\n\t\t}\r\n\t\t// TODO::...\r\n\t\tc.String(http.StatusOK, fmt.Sprintf(\"File %s uploaded successfully with fields name=%s and email=%s.\", file.Filename, bindFile.Name, bindFile.Email))\r\n\t})\r\n\trouter.Run(\":8080\")\r\n}\r\n\r\n\r\n```\r\n\r\n## Expectations\r\n\r\n```\r\n$ curl 'http://localhost:8080/upload' \\\r\n  -H 'Content-Type: multipart/form-data; boundary=----WebKitFormBoundaryK7Skf1qO5bW9JEX0' \\\r\n  --data-raw $'------WebKitFormBoundaryK7Skf1qO5bW9JEX0\\r\\nContent-Disposition: form-data; name=\"name\"\\r\\n\\r\\n\\r\\n------WebKitFormBoundaryK7Skf1qO5bW9JEX0\\r\\nContent-Disposition: form-data; name=\"email\"\\r\\n\\r\\n\\r\\n------WebKitFormBoundaryK7Skf1qO5bW9JEX0\\r\\nContent-Disposition: form-data; name=\"file\"; filename=\"\"\\r\\nContent-Type: application/octet-stream\\r\\n\\r\\n\\r\\n------WebKitFormBoundaryK7Skf1qO5bW9JEX0--\\r\\n' \r\n```\r\n\r\n## Actual result\r\n\r\n```\r\nerr: unexpected end of JSON input\r\n```\r\n\r\n## Environment\r\n\r\n- go version:  go version go1.20.4 darwin/arm64\r\n- gin version (or commit ref):  [53fbf4d](https://github.com/gin-gonic/gin/commit/53fbf4dbfbf465b552057e6f8d199a275151b7a1)\r\n- operating system: macOS\r\n\n\n</pr_description>\n\n<instructions>\n# Task Instructions\n\n## Overview\n\nYou're a software engineer interacting continuously with a computer by submitting commands.\nYou'll be helping implement necessary changes to meet requirements in the PR description.\nYour task is specifically to make changes to non-test files in the current directory in order to fix the issue described in the PR description in a way that is general and consistent with the codebase.\n<IMPORTANT>This is an interactive process where you will think and issue AT LEAST ONE command, see the result, then think and issue your next command(s).</important>\n\nFor each response:\n\n1. Include a THOUGHT section explaining your reasoning and what you're trying to accomplish\n2. Provide one or more bash tool calls to execute\n\n## Important Boundaries\n\n- MODIFY: Regular source code files in /testbed (this is the working directory for all your subsequent commands)\n- DO NOT MODIFY: Tests, configuration files (pyproject.toml, setup.cfg, etc.)\n\n## Recommended Workflow\n\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n\n## Command Execution Rules\n\nYou are operating in an environment where\n\n1. You issue at least one command\n3. The system executes the command(s) in a subshell\n4. You see the result(s)\n5. You write your next command(s)\n\nEach response should include:\n\n1. **Reasoning text** where you explain your analysis and plan\n2. At least one tool call with your command\n\n**CRITICAL REQUIREMENTS:**\n\n- Your response SHOULD include reasoning text explaining what you're doing\n- Your response MUST include AT LEAST ONE bash tool call. You can make MULTIPLE tool calls in a single response when the commands are independent (e.g., searching multiple files, reading different parts of the codebase).\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n\nExample of a CORRECT response:\n<example_response>\nI need to understand the Builder-related code. Let me find relevant files and check the project structure.\n\n[Makes multiple bash tool calls: {\"command\": \"ls -la\"}, {\"command\": \"find src -name '*.java' | grep -i builder\"}, {\"command\": \"cat README.md | head -50\"}]\n</example_response>\n\n## Environment Details\n\n- You have a full Linux shell environment\n- Always use non-interactive flags (-y, -f) for commands\n- Avoid interactive tools like vi, nano, or any that require user input\n- You can use bash commands or invoke any tool that is available in the environment\n- You can also create new tools or scripts to help you with the task\n- If a tool isn't available, you can also install it\n\n## Submission\n\nWhen you've completed your work, you MUST submit your changes as a git patch.\nFollow these steps IN ORDER, with SEPARATE commands:\n\nStep 1: Create the patch file\nRun `git diff -- path/to/file1 path/to/file2 > patch.txt` listing only the source files you modified.\nDo NOT commit your changes.\n\n<IMPORTANT>\nThe patch must only contain changes to the specific source files you modified to fix the issue.\nDo not submit file creations or changes to any of the following files:\n\n- test and reproduction files\n- helper scripts, tests, or tools that you created\n- installation, build, packaging, configuration, or setup scripts unless they are directly part of the issue you were fixing (you can assume that the environment is already set up for your client)\n- binary or compiled files\n</IMPORTANT>\n\nStep 2: Verify your patch\nInspect patch.txt to confirm it only contains your intended changes and headers show `--- a/` and `+++ b/` paths.\n\nStep 3: Submit (EXACT command required)\nYou MUST use this EXACT command to submit:\n\n```bash\necho COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\n```\n\nIf the command fails (nonzero exit status), it will not submit.\n\n<CRITICAL>\n- Creating/viewing the patch and submitting it MUST be separate commands (not combined with &&).\n- If you modify patch.txt after verifying, you SHOULD verify again before submitting.\n- You CANNOT continue working (reading, editing, testing) in any way on this task after submitting.\n</CRITICAL>\n</instructions>"
+    },
+    {
+      "id": "resp_bGl0ZWxsbTpjdXN0b21fbGxtX3Byb3ZpZGVyOm9wZW5haTttb2RlbF9pZDpOb25lO3Jlc3BvbnNlX2lkOnJlc3BfMDYwOWMyZDBiMGExZjQ4YTAwNjk4ZDk1YWVkYjI4ODE5M2EwY2YyNDc4ODA1M2RlOTU=",
+      "created_at": 1770886574,
+      "error": null,
+      "incomplete_details": null,
+      "instructions": null,
+      "metadata": {},
+      "model": "gpt-5.2-2025-12-11",
+      "object": "response",
+      "output": [
+        {
+          "id": "rs_0609c2d0b0a1f48a00698d95af2a0c8193960dc2aaea2b3682",
+          "summary": [],
+          "type": "reasoning",
+          "content": null,
+          "encrypted_content": null,
+          "status": null
+        },
+        {
+          "arguments": "{\"command\":\"cd /testbed && ls -la\"}",
+          "call_id": "call_YiBPoDZGSY5Zp8aa67nvEDRs",
+          "name": "bash",
+          "type": "function_call",
+          "id": "fc_0609c2d0b0a1f48a00698d95b480a481939934e2144d279794",
+          "status": "completed"
+        }
+      ],
+      "parallel_tool_calls": true,
+      "temperature": 1.0,
+      "tool_choice": "auto",
+      "tools": [
+        {
+          "name": "bash",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "description": "The bash command to execute"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "strict": true,
+          "type": "function",
+          "description": "Execute a bash command"
+        }
+      ],
+      "top_p": 0.98,
+      "max_output_tokens": null,
+      "previous_response_id": null,
+      "reasoning": {
+        "effort": "high",
+        "summary": null
+      },
+      "status": "completed",
+      "text": {
+        "format": {
+          "type": "text"
+        },
+        "verbosity": "medium"
+      },
+      "truncation": "disabled",
+      "usage": {
+        "input_tokens": 1825,
+        "input_tokens_details": {
+          "audio_tokens": null,
+          "cached_tokens": 0,
+          "text_tokens": null
+        },
+        "output_tokens": 301,
+        "output_tokens_details": {
+          "reasoning_tokens": 274,
+          "text_tokens": null
+        },
+        "total_tokens": 2126,
+        "cost": null
+      },
+      "user": null,
+      "store": true,
+      "background": false,
+      "billing": {
+        "payer": "developer"
+      },
+      "completed_at": 1770886580,
+      "frequency_penalty": 0.0,
+      "max_tool_calls": null,
+      "presence_penalty": 0.0,
+      "prompt_cache_key": null,
+      "prompt_cache_retention": null,
+      "safety_identifier": null,
+      "service_tier": "default",
+      "top_logprobs": 0,
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && ls -la",
+            "tool_call_id": "call_YiBPoDZGSY5Zp8aa67nvEDRs"
+          }
+        ],
+        "cost": 0.007407749999999999,
+        "timestamp": 1770886581.0654204
+      }
+    },
+    {
+      "extra": {
+        "raw_output": "total 13100\ndrwxrwxrwx 11 root root     4096 Apr 26  2025 .\ndrwxr-xr-x  1 root root     4096 Feb 12 08:56 ..\ndrwxrwxrwx  8 root root     4096 Apr 26  2025 .git\ndrwxrwxrwx  3 root root     4096 Apr 26  2025 .github\n-rw-r--r--  1 root root       77 Apr 26  2025 .gitignore\n-rw-r--r--  1 root root     1016 Apr 26  2025 .golangci.yml\n-rw-r--r--  1 root root     1616 Apr 26  2025 .goreleaser.yaml\n-rw-r--r--  1 root root    16285 Apr 26  2025 AUTHORS.md\n-rw-r--r--  1 root root    54169 Apr 26  2025 BENCHMARKS.md\n-rw-r--r--  1 root root    35839 Apr 26  2025 CHANGELOG.md\n-rw-r--r--  1 root root     3219 Apr 26  2025 CODE_OF_CONDUCT.md\n-rw-r--r--  1 root root      627 Apr 26  2025 CONTRIBUTING.md\n-rw-r--r--  1 root root     1091 Apr 26  2025 LICENSE\n-rw-r--r--  1 root root     2055 Apr 26  2025 Makefile\n-rw-r--r--  1 root root     8368 Apr 26  2025 README.md\n-rw-r--r--  1 root root     2804 Apr 26  2025 auth.go\n-rw-r--r--  1 root root     3797 Apr 26  2025 auth_test.go\n-rw-r--r--  1 root root     3865 Apr 26  2025 benchmarks_test.go\ndrwxrwxrwx  2 root root     4096 Apr 26  2025 binding\n-rwxr-xr-x  1 root root 12736479 Apr 26  2025 binding.test\n-rw-r--r--  1 root root    37984 Apr 26  2025 context.go\n-rw-r--r--  1 root root      840 Apr 26  2025 context_1.18_test.go\n-rw-r--r--  1 root root      708 Apr 26  2025 context_1.19_test.go\n-rw-r--r--  1 root root      261 Apr 26  2025 context_appengine.go\n-rw-r--r--  1 root root    75124 Apr 26  2025 context_test.go\n-rw-r--r--  1 root root     2737 Apr 26  2025 debug.go\n-rw-r--r--  1 root root     5009 Apr 26  2025 debug_test.go\n-rw-r--r--  1 root root      708 Apr 26  2025 deprecated.go\n-rw-r--r--  1 root root      771 Apr 26  2025 deprecated_test.go\n-rw-r--r--  1 root root      171 Apr 26  2025 doc.go\ndrwxrwxrwx  2 root root     4096 Apr 26  2025 docs\n-rw-r--r--  1 root root     4000 Apr 26  2025 errors.go\n-rw-r--r--  1 root root     3882 Apr 26  2025 errors_test.go\ndrwxrwxrwx  2 root root     4096 Apr 26  2025 examples\n-rw-r--r--  1 root root     1119 Apr 26  2025 fs.go\n-rw-r--r--  1 root root    22990 Apr 26  2025 gin.go\ndrwxrwxrwx  2 root root     4096 Apr 26  2025 ginS\n-rw-r--r--  1 root root    22053 Apr 26  2025 gin_integration_test.go\n-rw-r--r--  1 root root    16497 Apr 26  2025 gin_test.go\n-rw-r--r--  1 root root    17334 Apr 26  2025 githubapi_test.go\n-rw-r--r--  1 root root     1332 Apr 26  2025 go.mod\n-rw-r--r--  1 root root     7693 Apr 26  2025 go.sum\ndrwxrwxrwx  4 root root     4096 Apr 26  2025 internal\n-rw-r--r--  1 root root     7087 Apr 26  2025 logger.go\n-rw-r--r--  1 root root    14285 Apr 26  2025 logger_test.go\n-rw-r--r--  1 root root     5291 Apr 26  2025 middleware_test.go\n-rw-r--r--  1 root root     2357 Apr 26  2025 mode.go\n-rw-r--r--  1 root root     1696 Apr 26  2025 mode_test.go\n-rw-r--r--  1 root root     3691 Apr 26  2025 path.go\n-rw-r--r--  1 root root     2971 Apr 26  2025 path_test.go\n-rw-r--r--  1 root root     5207 Apr 26  2025 recovery.go\n-rw-r--r--  1 root root     7005 Apr 26  2025 recovery_test.go\ndrwxrwxrwx  2 root root     4096 Apr 26  2025 render\n-rw-r--r--  1 root root     2854 Apr 26  2025 response_writer.go\n-rw-r--r--  1 root root     4938 Apr 26  2025 response_writer_test.go\n-rw-r--r--  1 root root     9280 Apr 26  2025 routergroup.go\n-rw-r--r--  1 root root     5184 Apr 26  2025 routergroup_test.go\n-rw-r--r--  1 root root    23909 Apr 26  2025 routes_test.go\n-rw-r--r--  1 root root      673 Apr 26  2025 test_helpers.go\ndrwxrwxrwx  5 root root     4096 Apr 26  2025 testdata\n-rw-r--r--  1 root root    22912 Apr 26  2025 tree.go\n-rw-r--r--  1 root root    31713 Apr 26  2025 tree_test.go\n-rw-r--r--  1 root root     3595 Apr 26  2025 utils.go\n-rw-r--r--  1 root root     3957 Apr 26  2025 utils_test.go\n-rw-r--r--  1 root root      248 Apr 26  2025 version.go\n",
+        "returncode": 0,
+        "timestamp": 1770886581.120982,
+        "exception_info": ""
+      },
+      "type": "function_call_output",
+      "call_id": "call_YiBPoDZGSY5Zp8aa67nvEDRs",
+      "output": "total 13100\ndrwxrwxrwx 11 root root     4096 Apr 26  2025 .\ndrwxr-xr-x  1 root root     4096 Feb 12 08:56 ..\ndrwxrwxrwx  8 root root     4096 Apr 26  2025 .git\ndrwxrwxrwx  3 root root     4096 Apr 26  2025 .github\n-rw-r--r--  1 root root       77 Apr 26  2025 .gitignore\n-rw-r--r--  1 root root     1016 Apr 26  2025 .golangci.yml\n-rw-r--r--  1 root root     1616 Apr 26  2025 .goreleaser.yaml\n-rw-r--r--  1 root root    16285 Apr 26  2025 AUTHORS.md\n-rw-r--r--  1 root root    54169 Apr 26  2025 BENCHMARKS.md\n-rw-r--r--  1 root root    35839 Apr 26  2025 CHANGELOG.md\n-rw-r--r--  1 root root     3219 Apr 26  2025 CODE_OF_CONDUCT.md\n-rw-r--r--  1 root root      627 Apr 26  2025 CONTRIBUTING.md\n-rw-r--r--  1 root root     1091 Apr 26  2025 LICENSE\n-rw-r--r--  1 root root     2055 Apr 26  2025 Makefile\n-rw-r--r--  1 root root     8368 Apr 26  2025 README.md\n-rw-r--r--  1 root root     2804 Apr 26  2025 auth.go\n-rw-r--r--  1 root root     3797 Apr 26  2025 auth_test.go\n-rw-r--r--  1 root root     3865 Apr 26  2025 benchmarks_test.go\ndrwxrwxrwx  2 root root     4096 Apr 26  2025 binding\n-rwxr-xr-x  1 root root 12736479 Apr 26  2025 binding.test\n-rw-r--r--  1 root root    37984 Apr 26  2025 context.go\n-rw-r--r--  1 root root      840 Apr 26  2025 context_1.18_test.go\n-rw-r--r--  1 root root      708 Apr 26  2025 context_1.19_test.go\n-rw-r--r--  1 root root      261 Apr 26  2025 context_appengine.go\n-rw-r--r--  1 root root    75124 Apr 26  2025 context_test.go\n-rw-r--r--  1 root root     2737 Apr 26  2025 debug.go\n-rw-r--r--  1 root root     5009 Apr 26  2025 debug_test.go\n-rw-r--r--  1 root root      708 Apr 26  2025 deprecated.go\n-rw-r--r--  1 root root      771 Apr 26  2025 deprecated_test.go\n-rw-r--r--  1 root root      171 Apr 26  2025 doc.go\ndrwxrwxrwx  2 root root     4096 Apr 26  2025 docs\n-rw-r--r--  1 root root     4000 Apr 26  2025 errors.go\n-rw-r--r--  1 root root     3882 Apr 26  2025 errors_test.go\ndrwxrwxrwx  2 root root     4096 Apr 26  2025 examples\n-rw-r--r--  1 root root     1119 Apr 26  2025 fs.go\n-rw-r--r--  1 root root    22990 Apr 26  2025 gin.go\ndrwxrwxrwx  2 root root     4096 Apr 26  2025 ginS\n-rw-r--r--  1 root root    22053 Apr 26  2025 gin_integration_test.go\n-rw-r--r--  1 root root    16497 Apr 26  2025 gin_test.go\n-rw-r--r--  1 root root    17334 Apr 26  2025 githubapi_test.go\n-rw-r--r--  1 root root     1332 Apr 26  2025 go.mod\n-rw-r--r--  1 root root     7693 Apr 26  2025 go.sum\ndrwxrwxrwx  4 root root     4096 Apr 26  2025 internal\n-rw-r--r--  1 root root     7087 Apr 26  2025 logger.go\n-rw-r--r--  1 root root    14285 Apr 26  2025 logger_test.go\n-rw-r--r--  1 root root     5291 Apr 26  2025 middleware_test.go\n-rw-r--r--  1 root root     2357 Apr 26  2025 mode.go\n-rw-r--r--  1 root root     1696 Apr 26  2025 mode_test.go\n-rw-r--r--  1 root root     3691 Apr 26  2025 path.go\n-rw-r--r--  1 root root     2971 Apr 26  2025 path_test.go\n-rw-r--r--  1 root root     5207 Apr 26  2025 recovery.go\n-rw-r--r--  1 root root     7005 Apr 26  2025 recovery_test.go\ndrwxrwxrwx  2 root root     4096 Apr 26  2025 render\n-rw-r--r--  1 root root     2854 Apr 26  2025 response_writer.go\n-rw-r--r--  1 root root     4938 Apr 26  2025 response_writer_test.go\n-rw-r--r--  1 root root     9280 Apr 26  2025 routergroup.go\n-rw-r--r--  1 root root     5184 Apr 26  2025 routergroup_test.go\n-rw-r--r--  1 root root    23909 Apr 26  2025 routes_test.go\n-rw-r--r--  1 root root      673 Apr 26  2025 test_helpers.go\ndrwxrwxrwx  5 root root     4096 Apr 26  2025 testdata\n-rw-r--r--  1 root root    22912 Apr 26  2025 tree.go\n-rw-r--r--  1 root root    31713 Apr 26  2025 tree_test.go\n-rw-r--r--  1 root root     3595 Apr 26  2025 utils.go\n-rw-r--r--  1 root root     3957 Apr 26  2025 utils_test.go\n-rw-r--r--  1 root root      248 Apr 26  2025 version.go\n[exit code 0]"
+    },
+    {
+      "id": "resp_bGl0ZWxsbTpjdXN0b21fbGxtX3Byb3ZpZGVyOm9wZW5haTttb2RlbF9pZDpOb25lO3Jlc3BvbnNlX2lkOnJlc3BfMDYwOWMyZDBiMGExZjQ4YTAwNjk4ZDk1YjUzMThjODE5M2E4YjQ2ZjQ3MmQ1NWViMmE=",
+      "created_at": 1770886581,
+      "error": null,
+      "incomplete_details": null,
+      "instructions": null,
+      "metadata": {},
+      "model": "gpt-5.2-2025-12-11",
+      "object": "response",
+      "output": [
+        {
+          "id": "rs_0609c2d0b0a1f48a00698d95b592e8819384504b6160a74964",
+          "summary": [],
+          "type": "reasoning",
+          "content": null,
+          "encrypted_content": null,
+          "status": null
+        },
+        {
+          "arguments": "{\"command\":\"cd /testbed && grep -R \\\"FileHeader\\\" -n binding | head\"}",
+          "call_id": "call_lQt294GsQBEIwSXpALFabIAz",
+          "name": "bash",
+          "type": "function_call",
+          "id": "fc_0609c2d0b0a1f48a00698d95b6180c8193934235ac68ec81e1",
+          "status": "completed"
+        }
+      ],
+      "parallel_tool_calls": true,
+      "temperature": 1.0,
+      "tool_choice": "auto",
+      "tools": [
+        {
+          "name": "bash",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "description": "The bash command to execute"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "strict": true,
+          "type": "function",
+          "description": "Execute a bash command"
+        }
+      ],
+      "top_p": 0.98,
+      "max_output_tokens": null,
+      "previous_response_id": null,
+      "reasoning": {
+        "effort": "high",
+        "summary": null
+      },
+      "status": "completed",
+      "text": {
+        "format": {
+          "type": "text"
+        },
+        "verbosity": "medium"
+      },
+      "truncation": "disabled",
+      "usage": {
+        "input_tokens": 3807,
+        "input_tokens_details": {
+          "audio_tokens": null,
+          "cached_tokens": 0,
+          "text_tokens": null
+        },
+        "output_tokens": 55,
+        "output_tokens_details": {
+          "reasoning_tokens": 19,
+          "text_tokens": null
+        },
+        "total_tokens": 3862,
+        "cost": null
+      },
+      "user": null,
+      "store": true,
+      "background": false,
+      "billing": {
+        "payer": "developer"
+      },
+      "completed_at": 1770886582,
+      "frequency_penalty": 0.0,
+      "max_tool_calls": null,
+      "presence_penalty": 0.0,
+      "prompt_cache_key": null,
+      "prompt_cache_retention": null,
+      "safety_identifier": null,
+      "service_tier": "default",
+      "top_logprobs": 0,
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && grep -R \"FileHeader\" -n binding | head",
+            "tool_call_id": "call_lQt294GsQBEIwSXpALFabIAz"
+          }
+        ],
+        "cost": 0.00743225,
+        "timestamp": 1770886582.7774034
+      }
+    },
+    {
+      "extra": {
+        "raw_output": "binding/multipart_form_mapping.go:19:\t// ErrMultiFileHeader multipart.FileHeader invalid\nbinding/multipart_form_mapping.go:20:\tErrMultiFileHeader = errors.New(\"unsupported field type for multipart.FileHeader\")\nbinding/multipart_form_mapping.go:22:\t// ErrMultiFileHeaderLenInvalid array for []*multipart.FileHeader len invalid\nbinding/multipart_form_mapping.go:23:\tErrMultiFileHeaderLenInvalid = errors.New(\"unsupported len of array for []*multipart.FileHeader\")\nbinding/multipart_form_mapping.go:35:func setByMultipartFormFile(value reflect.Value, field reflect.StructField, files []*multipart.FileHeader) (isSet bool, err error) {\nbinding/multipart_form_mapping.go:39:\t\tcase *multipart.FileHeader:\nbinding/multipart_form_mapping.go:45:\t\tcase multipart.FileHeader:\nbinding/multipart_form_mapping.go:60:\treturn false, ErrMultiFileHeader\nbinding/multipart_form_mapping.go:63:func setArrayOfMultipartFormFiles(value reflect.Value, field reflect.StructField, files []*multipart.FileHeader) (isSet bool, err error) {\nbinding/multipart_form_mapping.go:65:\t\treturn false, ErrMultiFileHeaderLenInvalid\n",
+        "returncode": 0,
+        "timestamp": 1770886582.8320966,
+        "exception_info": ""
+      },
+      "type": "function_call_output",
+      "call_id": "call_lQt294GsQBEIwSXpALFabIAz",
+      "output": "binding/multipart_form_mapping.go:19:\t// ErrMultiFileHeader multipart.FileHeader invalid\nbinding/multipart_form_mapping.go:20:\tErrMultiFileHeader = errors.New(\"unsupported field type for multipart.FileHeader\")\nbinding/multipart_form_mapping.go:22:\t// ErrMultiFileHeaderLenInvalid array for []*multipart.FileHeader len invalid\nbinding/multipart_form_mapping.go:23:\tErrMultiFileHeaderLenInvalid = errors.New(\"unsupported len of array for []*multipart.FileHeader\")\nbinding/multipart_form_mapping.go:35:func setByMultipartFormFile(value reflect.Value, field reflect.StructField, files []*multipart.FileHeader) (isSet bool, err error) {\nbinding/multipart_form_mapping.go:39:\t\tcase *multipart.FileHeader:\nbinding/multipart_form_mapping.go:45:\t\tcase multipart.FileHeader:\nbinding/multipart_form_mapping.go:60:\treturn false, ErrMultiFileHeader\nbinding/multipart_form_mapping.go:63:func setArrayOfMultipartFormFiles(value reflect.Value, field reflect.StructField, files []*multipart.FileHeader) (isSet bool, err error) {\nbinding/multipart_form_mapping.go:65:\t\treturn false, ErrMultiFileHeaderLenInvalid\n[exit code 0]"
+    },
+    {
+      "id": "resp_bGl0ZWxsbTpjdXN0b21fbGxtX3Byb3ZpZGVyOm9wZW5haTttb2RlbF9pZDpOb25lO3Jlc3BvbnNlX2lkOnJlc3BfMDYwOWMyZDBiMGExZjQ4YTAwNjk4ZDk1YjZlN2YwODE5M2I0MzljYTk2YThjNDQyNDM=",
+      "created_at": 1770886582,
+      "error": null,
+      "incomplete_details": null,
+      "instructions": null,
+      "metadata": {},
+      "model": "gpt-5.2-2025-12-11",
+      "object": "response",
+      "output": [
+        {
+          "arguments": "{\"command\":\"cd /testbed && sed -n '1,200p' binding/multipart_form_mapping.go\"}",
+          "call_id": "call_VwXOqYQe39gGtiewj8NdhvQo",
+          "name": "bash",
+          "type": "function_call",
+          "id": "fc_0609c2d0b0a1f48a00698d95b763188193931d475a641f3d49",
+          "status": "completed"
+        }
+      ],
+      "parallel_tool_calls": true,
+      "temperature": 1.0,
+      "tool_choice": "auto",
+      "tools": [
+        {
+          "name": "bash",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "description": "The bash command to execute"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "strict": true,
+          "type": "function",
+          "description": "Execute a bash command"
+        }
+      ],
+      "top_p": 0.98,
+      "max_output_tokens": null,
+      "previous_response_id": null,
+      "reasoning": {
+        "effort": "high",
+        "summary": null
+      },
+      "status": "completed",
+      "text": {
+        "format": {
+          "type": "text"
+        },
+        "verbosity": "medium"
+      },
+      "truncation": "disabled",
+      "usage": {
+        "input_tokens": 4126,
+        "input_tokens_details": {
+          "audio_tokens": null,
+          "cached_tokens": 3712,
+          "text_tokens": null
+        },
+        "output_tokens": 37,
+        "output_tokens_details": {
+          "reasoning_tokens": 0,
+          "text_tokens": null
+        },
+        "total_tokens": 4163,
+        "cost": null
+      },
+      "user": null,
+      "store": true,
+      "background": false,
+      "billing": {
+        "payer": "developer"
+      },
+      "completed_at": 1770886583,
+      "frequency_penalty": 0.0,
+      "max_tool_calls": null,
+      "presence_penalty": 0.0,
+      "prompt_cache_key": null,
+      "prompt_cache_retention": null,
+      "safety_identifier": null,
+      "service_tier": "default",
+      "top_logprobs": 0,
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && sed -n '1,200p' binding/multipart_form_mapping.go",
+            "tool_call_id": "call_VwXOqYQe39gGtiewj8NdhvQo"
+          }
+        ],
+        "cost": 0.0018921,
+        "timestamp": 1770886584.1062272
+      }
+    },
+    {
+      "extra": {
+        "raw_output": "// Copyright 2019 Gin Core Team. All rights reserved.\n// Use of this source code is governed by a MIT style\n// license that can be found in the LICENSE file.\n\npackage binding\n\nimport (\n\t\"errors\"\n\t\"mime/multipart\"\n\t\"net/http\"\n\t\"reflect\"\n)\n\ntype multipartRequest http.Request\n\nvar _ setter = (*multipartRequest)(nil)\n\nvar (\n\t// ErrMultiFileHeader multipart.FileHeader invalid\n\tErrMultiFileHeader = errors.New(\"unsupported field type for multipart.FileHeader\")\n\n\t// ErrMultiFileHeaderLenInvalid array for []*multipart.FileHeader len invalid\n\tErrMultiFileHeaderLenInvalid = errors.New(\"unsupported len of array for []*multipart.FileHeader\")\n)\n\n// TrySet tries to set a value by the multipart request with the binding a form file\nfunc (r *multipartRequest) TrySet(value reflect.Value, field reflect.StructField, key string, opt setOptions) (bool, error) {\n\tif files := r.MultipartForm.File[key]; len(files) != 0 {\n\t\treturn setByMultipartFormFile(value, field, files)\n\t}\n\n\treturn setByForm(value, field, r.MultipartForm.Value, key, opt)\n}\n\nfunc setByMultipartFormFile(value reflect.Value, field reflect.StructField, files []*multipart.FileHeader) (isSet bool, err error) {\n\tswitch value.Kind() {\n\tcase reflect.Ptr:\n\t\tswitch value.Interface().(type) {\n\t\tcase *multipart.FileHeader:\n\t\t\tvalue.Set(reflect.ValueOf(files[0]))\n\t\t\treturn true, nil\n\t\t}\n\tcase reflect.Struct:\n\t\tswitch value.Interface().(type) {\n\t\tcase multipart.FileHeader:\n\t\t\tvalue.Set(reflect.ValueOf(*files[0]))\n\t\t\treturn true, nil\n\t\t}\n\tcase reflect.Slice:\n\t\tslice := reflect.MakeSlice(value.Type(), len(files), len(files))\n\t\tisSet, err = setArrayOfMultipartFormFiles(slice, field, files)\n\t\tif err != nil || !isSet {\n\t\t\treturn isSet, err\n\t\t}\n\t\tvalue.Set(slice)\n\t\treturn true, nil\n\tcase reflect.Array:\n\t\treturn setArrayOfMultipartFormFiles(value, field, files)\n\t}\n\treturn false, ErrMultiFileHeader\n}\n\nfunc setArrayOfMultipartFormFiles(value reflect.Value, field reflect.StructField, files []*multipart.FileHeader) (isSet bool, err error) {\n\tif value.Len() != len(files) {\n\t\treturn false, ErrMultiFileHeaderLenInvalid\n\t}\n\tfor i := range files {\n\t\tset, err := setByMultipartFormFile(value.Index(i), field, files[i:i+1])\n\t\tif err != nil || !set {\n\t\t\treturn set, err\n\t\t}\n\t}\n\treturn true, nil\n}\n",
+        "returncode": 0,
+        "timestamp": 1770886584.1606061,
+        "exception_info": ""
+      },
+      "type": "function_call_output",
+      "call_id": "call_VwXOqYQe39gGtiewj8NdhvQo",
+      "output": "// Copyright 2019 Gin Core Team. All rights reserved.\n// Use of this source code is governed by a MIT style\n// license that can be found in the LICENSE file.\n\npackage binding\n\nimport (\n\t\"errors\"\n\t\"mime/multipart\"\n\t\"net/http\"\n\t\"reflect\"\n)\n\ntype multipartRequest http.Request\n\nvar _ setter = (*multipartRequest)(nil)\n\nvar (\n\t// ErrMultiFileHeader multipart.FileHeader invalid\n\tErrMultiFileHeader = errors.New(\"unsupported field type for multipart.FileHeader\")\n\n\t// ErrMultiFileHeaderLenInvalid array for []*multipart.FileHeader len invalid\n\tErrMultiFileHeaderLenInvalid = errors.New(\"unsupported len of array for []*multipart.FileHeader\")\n)\n\n// TrySet tries to set a value by the multipart request with the binding a form file\nfunc (r *multipartRequest) TrySet(value reflect.Value, field reflect.StructField, key string, opt setOptions) (bool, error) {\n\tif files := r.MultipartForm.File[key]; len(files) != 0 {\n\t\treturn setByMultipartFormFile(value, field, files)\n\t}\n\n\treturn setByForm(value, field, r.MultipartForm.Value, key, opt)\n}\n\nfunc setByMultipartFormFile(value reflect.Value, field reflect.StructField, files []*multipart.FileHeader) (isSet bool, err error) {\n\tswitch value.Kind() {\n\tcase reflect.Ptr:\n\t\tswitch value.Interface().(type) {\n\t\tcase *multipart.FileHeader:\n\t\t\tvalue.Set(reflect.ValueOf(files[0]))\n\t\t\treturn true, nil\n\t\t}\n\tcase reflect.Struct:\n\t\tswitch value.Interface().(type) {\n\t\tcase multipart.FileHeader:\n\t\t\tvalue.Set(reflect.ValueOf(*files[0]))\n\t\t\treturn true, nil\n\t\t}\n\tcase reflect.Slice:\n\t\tslice := reflect.MakeSlice(value.Type(), len(files), len(files))\n\t\tisSet, err = setArrayOfMultipartFormFiles(slice, field, files)\n\t\tif err != nil || !isSet {\n\t\t\treturn isSet, err\n\t\t}\n\t\tvalue.Set(slice)\n\t\treturn true, nil\n\tcase reflect.Array:\n\t\treturn setArrayOfMultipartFormFiles(value, field, files)\n\t}\n\treturn false, ErrMultiFileHeader\n}\n\nfunc setArrayOfMultipartFormFiles(value reflect.Value, field reflect.StructField, files []*multipart.FileHeader) (isSet bool, err error) {\n\tif value.Len() != len(files) {\n\t\treturn false, ErrMultiFileHeaderLenInvalid\n\t}\n\tfor i := range files {\n\t\tset, err := setByMultipartFormFile(value.Index(i), field, files[i:i+1])\n\t\tif err != nil || !set {\n\t\t\treturn set, err\n\t\t}\n\t}\n\treturn true, nil\n}\n[exit code 0]"
+    },
+    {
+      "id": "resp_bGl0ZWxsbTpjdXN0b21fbGxtX3Byb3ZpZGVyOm9wZW5haTttb2RlbF9pZDpOb25lO3Jlc3BvbnNlX2lkOnJlc3BfMDYwOWMyZDBiMGExZjQ4YTAwNjk4ZDk1YjgzYmQ0ODE5M2E5ZDY5ZTY1N2U3NGMyZWQ=",
+      "created_at": 1770886584,
+      "error": null,
+      "incomplete_details": null,
+      "instructions": null,
+      "metadata": {},
+      "model": "gpt-5.2-2025-12-11",
+      "object": "response",
+      "output": [
+        {
+          "id": "rs_0609c2d0b0a1f48a00698d95b89c788193a2eca9ea94abe014",
+          "summary": [],
+          "type": "reasoning",
+          "content": null,
+          "encrypted_content": null,
+          "status": null
+        },
+        {
+          "arguments": "{\"command\":\"cd /testbed && cat > /tmp/repro.go <<'EOF'\\npackage main\\n\\nimport (\\n\\t\\\"bytes\\\"\\n\\t\\\"fmt\\\"\\n\\t\\\"mime/multipart\\\"\\n\\t\\\"net/http/httptest\\\"\\n\\n\\t\\\"github.com/gin-gonic/gin\\\"\\n)\\n\\ntype BindFile struct {\\n\\tName  string                  `form:\\\"name\\\" binding:\\\"required\\\"`\\n\\tEmail string                  `form:\\\"email\\\" binding:\\\"required\\\"`\\n\\tFile  *multipart.FileHeader   `form:\\\"file\\\"`\\n}\\n\\nfunc main() {\\n\\tgin.SetMode(gin.TestMode)\\n\\tr := gin.New()\\n\\tr.POST(\\\"/upload\\\", func(c *gin.Context) {\\n\\t\\tvar bindFile BindFile\\n\\t\\terr := c.ShouldBind(&bindFile)\\n\\t\\tfmt.Printf(\\\"err=%v\\\\n\\\", err)\\n\\t\\tif bindFile.File == nil {\\n\\t\\t\\tfmt.Println(\\\"file is nil\\\")\\n\\t\\t} else {\\n\\t\\t\\tfmt.Printf(\\\"file filename=%q size=%d\\\\n\\\", bindFile.File.Filename, bindFile.File.Size)\\n\\t\\t}\\n\\t})\\n\\n\\t// Build multipart with empty file name\\n\\tvar buf bytes.Buffer\\n\\tw := multipart.NewWriter(&buf)\\n\\t_ = w.WriteField(\\\"name\\\", \\\"abc\\\")\\n\\t_ = w.WriteField(\\\"email\\\", \\\"x@y.com\\\")\\n\\tfw, _ := w.CreateFormFile(\\\"file\\\", \\\"\\\")\\n\\t_ = fw\\n\\tw.Close()\\n\\n\\treq := httptest.NewRequest(\\\"POST\\\", \\\"/upload\\\", &buf)\\n\\treq.Header.Set(\\\"Content-Type\\\", w.FormDataContentType())\\n\\tresp := httptest.NewRecorder()\\n\\tr.ServeHTTP(resp, req)\\n\\tfmt.Printf(\\\"status=%d body=%q\\\\n\\\", resp.Code, resp.Body.String())\\n}\\nEOF\\n\\ngo run /tmp/repro.go\"}",
+          "call_id": "call_KlxlY6BH8Rtcaph5iRVyNH7V",
+          "name": "bash",
+          "type": "function_call",
+          "id": "fc_0609c2d0b0a1f48a00698d95cba558819381dba2fb6001ea88",
+          "status": "completed"
+        }
+      ],
+      "parallel_tool_calls": true,
+      "temperature": 1.0,
+      "tool_choice": "auto",
+      "tools": [
+        {
+          "name": "bash",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "description": "The bash command to execute"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "strict": true,
+          "type": "function",
+          "description": "Execute a bash command"
+        }
+      ],
+      "top_p": 0.98,
+      "max_output_tokens": null,
+      "previous_response_id": null,
+      "reasoning": {
+        "effort": "high",
+        "summary": null
+      },
+      "status": "completed",
+      "text": {
+        "format": {
+          "type": "text"
+        },
+        "verbosity": "medium"
+      },
+      "truncation": "disabled",
+      "usage": {
+        "input_tokens": 4742,
+        "input_tokens_details": {
+          "audio_tokens": null,
+          "cached_tokens": 3968,
+          "text_tokens": null
+        },
+        "output_tokens": 1586,
+        "output_tokens_details": {
+          "reasoning_tokens": 1140,
+          "text_tokens": null
+        },
+        "total_tokens": 6328,
+        "cost": null
+      },
+      "user": null,
+      "store": true,
+      "background": false,
+      "billing": {
+        "payer": "developer"
+      },
+      "completed_at": 1770886608,
+      "frequency_penalty": 0.0,
+      "max_tool_calls": null,
+      "presence_penalty": 0.0,
+      "prompt_cache_key": null,
+      "prompt_cache_retention": null,
+      "safety_identifier": null,
+      "service_tier": "default",
+      "top_logprobs": 0,
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && cat > /tmp/repro.go <<'EOF'\npackage main\n\nimport (\n\t\"bytes\"\n\t\"fmt\"\n\t\"mime/multipart\"\n\t\"net/http/httptest\"\n\n\t\"github.com/gin-gonic/gin\"\n)\n\ntype BindFile struct {\n\tName  string                  `form:\"name\" binding:\"required\"`\n\tEmail string                  `form:\"email\" binding:\"required\"`\n\tFile  *multipart.FileHeader   `form:\"file\"`\n}\n\nfunc main() {\n\tgin.SetMode(gin.TestMode)\n\tr := gin.New()\n\tr.POST(\"/upload\", func(c *gin.Context) {\n\t\tvar bindFile BindFile\n\t\terr := c.ShouldBind(&bindFile)\n\t\tfmt.Printf(\"err=%v\\n\", err)\n\t\tif bindFile.File == nil {\n\t\t\tfmt.Println(\"file is nil\")\n\t\t} else {\n\t\t\tfmt.Printf(\"file filename=%q size=%d\\n\", bindFile.File.Filename, bindFile.File.Size)\n\t\t}\n\t})\n\n\t// Build multipart with empty file name\n\tvar buf bytes.Buffer\n\tw := multipart.NewWriter(&buf)\n\t_ = w.WriteField(\"name\", \"abc\")\n\t_ = w.WriteField(\"email\", \"x@y.com\")\n\tfw, _ := w.CreateFormFile(\"file\", \"\")\n\t_ = fw\n\tw.Close()\n\n\treq := httptest.NewRequest(\"POST\", \"/upload\", &buf)\n\treq.Header.Set(\"Content-Type\", w.FormDataContentType())\n\tresp := httptest.NewRecorder()\n\tr.ServeHTTP(resp, req)\n\tfmt.Printf(\"status=%d body=%q\\n\", resp.Code, resp.Body.String())\n}\nEOF\n\ngo run /tmp/repro.go",
+            "tool_call_id": "call_KlxlY6BH8Rtcaph5iRVyNH7V"
+          }
+        ],
+        "cost": 0.024252899999999997,
+        "timestamp": 1770886608.5756812
+      }
+    },
+    {
+      "extra": {
+        "raw_output": "go: downloading github.com/gin-contrib/sse v0.1.0\ngo: downloading github.com/mattn/go-isatty v0.0.20\ngo: downloading golang.org/x/sys v0.16.0\nerr=unexpected end of JSON input\nfile is nil\nstatus=200 body=\"\"\n",
+        "returncode": 0,
+        "timestamp": 1770886614.0414672,
+        "exception_info": ""
+      },
+      "type": "function_call_output",
+      "call_id": "call_KlxlY6BH8Rtcaph5iRVyNH7V",
+      "output": "go: downloading github.com/gin-contrib/sse v0.1.0\ngo: downloading github.com/mattn/go-isatty v0.0.20\ngo: downloading golang.org/x/sys v0.16.0\nerr=unexpected end of JSON input\nfile is nil\nstatus=200 body=\"\"\n[exit code 0]"
+    },
+    {
+      "id": "resp_bGl0ZWxsbTpjdXN0b21fbGxtX3Byb3ZpZGVyOm9wZW5haTttb2RlbF9pZDpOb25lO3Jlc3BvbnNlX2lkOnJlc3BfMDYwOWMyZDBiMGExZjQ4YTAwNjk4ZDk1ZDYyNWUwODE5M2I3Yjc0ODY1MzE2ZTUzYjg=",
+      "created_at": 1770886614,
+      "error": null,
+      "incomplete_details": null,
+      "instructions": null,
+      "metadata": {},
+      "model": "gpt-5.2-2025-12-11",
+      "object": "response",
+      "output": [
+        {
+          "id": "rs_0609c2d0b0a1f48a00698d95d67e388193aa71b066855848e6",
+          "summary": [],
+          "type": "reasoning",
+          "content": null,
+          "encrypted_content": null,
+          "status": null
+        },
+        {
+          "arguments": "{\"command\":\"cd /testbed && sed -n '1,220p' binding/form_mapping.go\"}",
+          "call_id": "call_92Fx62WKeBKs9NYgIJs8WD9c",
+          "name": "bash",
+          "type": "function_call",
+          "id": "fc_0609c2d0b0a1f48a00698d95dd19348193a1189631a8c5deff",
+          "status": "completed"
+        }
+      ],
+      "parallel_tool_calls": true,
+      "temperature": 1.0,
+      "tool_choice": "auto",
+      "tools": [
+        {
+          "name": "bash",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "description": "The bash command to execute"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "strict": true,
+          "type": "function",
+          "description": "Execute a bash command"
+        }
+      ],
+      "top_p": 0.98,
+      "max_output_tokens": null,
+      "previous_response_id": null,
+      "reasoning": {
+        "effort": "high",
+        "summary": null
+      },
+      "status": "completed",
+      "text": {
+        "format": {
+          "type": "text"
+        },
+        "verbosity": "medium"
+      },
+      "truncation": "disabled",
+      "usage": {
+        "input_tokens": 6413,
+        "input_tokens_details": {
+          "audio_tokens": null,
+          "cached_tokens": 6144,
+          "text_tokens": null
+        },
+        "output_tokens": 449,
+        "output_tokens_details": {
+          "reasoning_tokens": 412,
+          "text_tokens": null
+        },
+        "total_tokens": 6862,
+        "cost": null
+      },
+      "user": null,
+      "store": true,
+      "background": false,
+      "billing": {
+        "payer": "developer"
+      },
+      "completed_at": 1770886621,
+      "frequency_penalty": 0.0,
+      "max_tool_calls": null,
+      "presence_penalty": 0.0,
+      "prompt_cache_key": null,
+      "prompt_cache_retention": null,
+      "safety_identifier": null,
+      "service_tier": "default",
+      "top_logprobs": 0,
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && sed -n '1,220p' binding/form_mapping.go",
+            "tool_call_id": "call_92Fx62WKeBKs9NYgIJs8WD9c"
+          }
+        ],
+        "cost": 0.00783195,
+        "timestamp": 1770886621.7604618
+      }
+    },
+    {
+      "extra": {
+        "raw_output": "// Copyright 2014 Manu Martinez-Almeida. All rights reserved.\n// Use of this source code is governed by a MIT style\n// license that can be found in the LICENSE file.\n\npackage binding\n\nimport (\n\t\"errors\"\n\t\"fmt\"\n\t\"reflect\"\n\t\"strconv\"\n\t\"strings\"\n\t\"time\"\n\n\t\"github.com/gin-gonic/gin/internal/bytesconv\"\n\t\"github.com/gin-gonic/gin/internal/json\"\n)\n\nvar (\n\terrUnknownType = errors.New(\"unknown type\")\n\n\t// ErrConvertMapStringSlice can not convert to map[string][]string\n\tErrConvertMapStringSlice = errors.New(\"can not convert to map slices of strings\")\n\n\t// ErrConvertToMapString can not convert to map[string]string\n\tErrConvertToMapString = errors.New(\"can not convert to map of strings\")\n)\n\nfunc mapURI(ptr any, m map[string][]string) error {\n\treturn mapFormByTag(ptr, m, \"uri\")\n}\n\nfunc mapForm(ptr any, form map[string][]string) error {\n\treturn mapFormByTag(ptr, form, \"form\")\n}\n\nfunc MapFormWithTag(ptr any, form map[string][]string, tag string) error {\n\treturn mapFormByTag(ptr, form, tag)\n}\n\nvar emptyField = reflect.StructField{}\n\nfunc mapFormByTag(ptr any, form map[string][]string, tag string) error {\n\t// Check if ptr is a map\n\tptrVal := reflect.ValueOf(ptr)\n\tvar pointed any\n\tif ptrVal.Kind() == reflect.Ptr {\n\t\tptrVal = ptrVal.Elem()\n\t\tpointed = ptrVal.Interface()\n\t}\n\tif ptrVal.Kind() == reflect.Map &&\n\t\tptrVal.Type().Key().Kind() == reflect.String {\n\t\tif pointed != nil {\n\t\t\tptr = pointed\n\t\t}\n\t\treturn setFormMap(ptr, form)\n\t}\n\n\treturn mappingByPtr(ptr, formSource(form), tag)\n}\n\n// setter tries to set value on a walking by fields of a struct\ntype setter interface {\n\tTrySet(value reflect.Value, field reflect.StructField, key string, opt setOptions) (isSet bool, err error)\n}\n\ntype formSource map[string][]string\n\nvar _ setter = formSource(nil)\n\n// TrySet tries to set a value by request's form source (like map[string][]string)\nfunc (form formSource) TrySet(value reflect.Value, field reflect.StructField, tagValue string, opt setOptions) (isSet bool, err error) {\n\treturn setByForm(value, field, form, tagValue, opt)\n}\n\nfunc mappingByPtr(ptr any, setter setter, tag string) error {\n\t_, err := mapping(reflect.ValueOf(ptr), emptyField, setter, tag)\n\treturn err\n}\n\nfunc mapping(value reflect.Value, field reflect.StructField, setter setter, tag string) (bool, error) {\n\tif field.Tag.Get(tag) == \"-\" { // just ignoring this field\n\t\treturn false, nil\n\t}\n\n\tvKind := value.Kind()\n\n\tif vKind == reflect.Ptr {\n\t\tvar isNew bool\n\t\tvPtr := value\n\t\tif value.IsNil() {\n\t\t\tisNew = true\n\t\t\tvPtr = reflect.New(value.Type().Elem())\n\t\t}\n\t\tisSet, err := mapping(vPtr.Elem(), field, setter, tag)\n\t\tif err != nil {\n\t\t\treturn false, err\n\t\t}\n\t\tif isNew && isSet {\n\t\t\tvalue.Set(vPtr)\n\t\t}\n\t\treturn isSet, nil\n\t}\n\n\tif vKind != reflect.Struct || !field.Anonymous {\n\t\tok, err := tryToSetValue(value, field, setter, tag)\n\t\tif err != nil {\n\t\t\treturn false, err\n\t\t}\n\t\tif ok {\n\t\t\treturn true, nil\n\t\t}\n\t}\n\n\tif vKind == reflect.Struct {\n\t\ttValue := value.Type()\n\n\t\tvar isSet bool\n\t\tfor i := 0; i < value.NumField(); i++ {\n\t\t\tsf := tValue.Field(i)\n\t\t\tif sf.PkgPath != \"\" && !sf.Anonymous { // unexported\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tok, err := mapping(value.Field(i), sf, setter, tag)\n\t\t\tif err != nil {\n\t\t\t\treturn false, err\n\t\t\t}\n\t\t\tisSet = isSet || ok\n\t\t}\n\t\treturn isSet, nil\n\t}\n\treturn false, nil\n}\n\ntype setOptions struct {\n\tisDefaultExists bool\n\tdefaultValue    string\n}\n\nfunc tryToSetValue(value reflect.Value, field reflect.StructField, setter setter, tag string) (bool, error) {\n\tvar tagValue string\n\tvar setOpt setOptions\n\n\ttagValue = field.Tag.Get(tag)\n\ttagValue, opts := head(tagValue, \",\")\n\n\tif tagValue == \"\" { // default value is FieldName\n\t\ttagValue = field.Name\n\t}\n\tif tagValue == \"\" { // when field is \"emptyField\" variable\n\t\treturn false, nil\n\t}\n\n\tvar opt string\n\tfor len(opts) > 0 {\n\t\topt, opts = head(opts, \",\")\n\n\t\tif k, v := head(opt, \"=\"); k == \"default\" {\n\t\t\tsetOpt.isDefaultExists = true\n\t\t\tsetOpt.defaultValue = v\n\t\t}\n\t}\n\n\treturn setter.TrySet(value, field, tagValue, setOpt)\n}\n\nfunc setByForm(value reflect.Value, field reflect.StructField, form map[string][]string, tagValue string, opt setOptions) (isSet bool, err error) {\n\tvs, ok := form[tagValue]\n\tif !ok && !opt.isDefaultExists {\n\t\treturn false, nil\n\t}\n\n\tswitch value.Kind() {\n\tcase reflect.Slice:\n\t\tif !ok {\n\t\t\tvs = []string{opt.defaultValue}\n\t\t}\n\t\treturn true, setSlice(vs, value, field)\n\tcase reflect.Array:\n\t\tif !ok {\n\t\t\tvs = []string{opt.defaultValue}\n\t\t}\n\t\tif len(vs) != value.Len() {\n\t\t\treturn false, fmt.Errorf(\"%q is not valid value for %s\", vs, value.Type().String())\n\t\t}\n\t\treturn true, setArray(vs, value, field)\n\tdefault:\n\t\tvar val string\n\t\tif !ok {\n\t\t\tval = opt.defaultValue\n\t\t}\n\n\t\tif len(vs) > 0 {\n\t\t\tval = vs[0]\n\t\t}\n\t\treturn true, setWithProperType(val, value, field)\n\t}\n}\n\nfunc setWithProperType(val string, value reflect.Value, field reflect.StructField) error {\n\tswitch value.Kind() {\n\tcase reflect.Int:\n\t\treturn setIntField(val, 0, value)\n\tcase reflect.Int8:\n\t\treturn setIntField(val, 8, value)\n\tcase reflect.Int16:\n\t\treturn setIntField(val, 16, value)\n\tcase reflect.Int32:\n\t\treturn setIntField(val, 32, value)\n\tcase reflect.Int64:\n\t\tswitch value.Interface().(type) {\n\t\tcase time.Duration:\n\t\t\treturn setTimeDuration(val, value)\n\t\t}\n\t\treturn setIntField(val, 64, value)\n\tcase reflect.Uint:\n\t\treturn setUintField(val, 0, value)\n\tcase reflect.Uint8:\n\t\treturn setUintField(val, 8, value)\n\tcase reflect.Uint16:\n",
+        "returncode": 0,
+        "timestamp": 1770886621.8162317,
+        "exception_info": ""
+      },
+      "type": "function_call_output",
+      "call_id": "call_92Fx62WKeBKs9NYgIJs8WD9c",
+      "output": "// Copyright 2014 Manu Martinez-Almeida. All rights reserved.\n// Use of this source code is governed by a MIT style\n// license that can be found in the LICENSE file.\n\npackage binding\n\nimport (\n\t\"errors\"\n\t\"fmt\"\n\t\"reflect\"\n\t\"strconv\"\n\t\"strings\"\n\t\"time\"\n\n\t\"github.com/gin-gonic/gin/internal/bytesconv\"\n\t\"github.com/gin-gonic/gin/internal/json\"\n)\n\nvar (\n\terrUnknownType = errors.New(\"unknown type\")\n\n\t// ErrConvertMapStringSlice can not convert to map[string][]string\n\tErrConvertMapStringSlice = errors.New(\"can not convert to map slices of strings\")\n\n\t// ErrConvertToMapString can not convert to map[string]string\n\tErrConvertToMapString = errors.New(\"can not convert to map of strings\")\n)\n\nfunc mapURI(ptr any, m map[string][]string) error {\n\treturn mapFormByTag(ptr, m, \"uri\")\n}\n\nfunc mapForm(ptr any, form map[string][]string) error {\n\treturn mapFormByTag(ptr, form, \"form\")\n}\n\nfunc MapFormWithTag(ptr any, form map[string][]string, tag string) error {\n\treturn mapFormByTag(ptr, form, tag)\n}\n\nvar emptyField = reflect.StructField{}\n\nfunc mapFormByTag(ptr any, form map[string][]string, tag string) error {\n\t// Check if ptr is a map\n\tptrVal := reflect.ValueOf(ptr)\n\tvar pointed any\n\tif ptrVal.Kind() == reflect.Ptr {\n\t\tptrVal = ptrVal.Elem()\n\t\tpointed = ptrVal.Interface()\n\t}\n\tif ptrVal.Kind() == reflect.Map &&\n\t\tptrVal.Type().Key().Kind() == reflect.String {\n\t\tif pointed != nil {\n\t\t\tptr = pointed\n\t\t}\n\t\treturn setFormMap(ptr, form)\n\t}\n\n\treturn mappingByPtr(ptr, formSource(form), tag)\n}\n\n// setter tries to set value on a walking by fields of a struct\ntype setter interface {\n\tTrySet(value reflect.Value, field reflect.StructField, key string, opt setOptions) (isSet bool, err error)\n}\n\ntype formSource map[string][]string\n\nvar _ setter = formSource(nil)\n\n// TrySet tries to set a value by request's form source (like map[string][]string)\nfunc (form formSource) TrySet(value reflect.Value, field reflect.StructField, tagValue string, opt setOptions) (isSet bool, err error) {\n\treturn setByForm(value, field, form, tagValue, opt)\n}\n\nfunc mappingByPtr(ptr any, setter setter, tag string) error {\n\t_, err := mapping(reflect.ValueOf(ptr), emptyField, setter, tag)\n\treturn err\n}\n\nfunc mapping(value reflect.Value, field reflect.StructField, setter setter, tag string) (bool, error) {\n\tif field.Tag.Get(tag) == \"-\" { // just ignoring this field\n\t\treturn false, nil\n\t}\n\n\tvKind := value.Kind()\n\n\tif vKind == reflect.Ptr {\n\t\tvar isNew bool\n\t\tvPtr := value\n\t\tif value.IsNil() {\n\t\t\tisNew = true\n\t\t\tvPtr = reflect.New(value.Type().Elem())\n\t\t}\n\t\tisSet, err := mapping(vPtr.Elem(), field, setter, tag)\n\t\tif err != nil {\n\t\t\treturn false, err\n\t\t}\n\t\tif isNew && isSet {\n\t\t\tvalue.Set(vPtr)\n\t\t}\n\t\treturn isSet, nil\n\t}\n\n\tif vKind != reflect.Struct || !field.Anonymous {\n\t\tok, err := tryToSetValue(value, field, setter, tag)\n\t\tif err != nil {\n\t\t\treturn false, err\n\t\t}\n\t\tif ok {\n\t\t\treturn true, nil\n\t\t}\n\t}\n\n\tif vKind == reflect.Struct {\n\t\ttValue := value.Type()\n\n\t\tvar isSet bool\n\t\tfor i := 0; i < value.NumField(); i++ {\n\t\t\tsf := tValue.Field(i)\n\t\t\tif sf.PkgPath != \"\" && !sf.Anonymous { // unexported\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tok, err := mapping(value.Field(i), sf, setter, tag)\n\t\t\tif err != nil {\n\t\t\t\treturn false, err\n\t\t\t}\n\t\t\tisSet = isSet || ok\n\t\t}\n\t\treturn isSet, nil\n\t}\n\treturn false, nil\n}\n\ntype setOptions struct {\n\tisDefaultExists bool\n\tdefaultValue    string\n}\n\nfunc tryToSetValue(value reflect.Value, field reflect.StructField, setter setter, tag string) (bool, error) {\n\tvar tagValue string\n\tvar setOpt setOptions\n\n\ttagValue = field.Tag.Get(tag)\n\ttagValue, opts := head(tagValue, \",\")\n\n\tif tagValue == \"\" { // default value is FieldName\n\t\ttagValue = field.Name\n\t}\n\tif tagValue == \"\" { // when field is \"emptyField\" variable\n\t\treturn false, nil\n\t}\n\n\tvar opt string\n\tfor len(opts) > 0 {\n\t\topt, opts = head(opts, \",\")\n\n\t\tif k, v := head(opt, \"=\"); k == \"default\" {\n\t\t\tsetOpt.isDefaultExists = true\n\t\t\tsetOpt.defaultValue = v\n\t\t}\n\t}\n\n\treturn setter.TrySet(value, field, tagValue, setOpt)\n}\n\nfunc setByForm(value reflect.Value, field reflect.StructField, form map[string][]string, tagValue string, opt setOptions) (isSet bool, err error) {\n\tvs, ok := form[tagValue]\n\tif !ok && !opt.isDefaultExists {\n\t\treturn false, nil\n\t}\n\n\tswitch value.Kind() {\n\tcase reflect.Slice:\n\t\tif !ok {\n\t\t\tvs = []string{opt.defaultValue}\n\t\t}\n\t\treturn true, setSlice(vs, value, field)\n\tcase reflect.Array:\n\t\tif !ok {\n\t\t\tvs = []string{opt.defaultValue}\n\t\t}\n\t\tif len(vs) != value.Len() {\n\t\t\treturn false, fmt.Errorf(\"%q is not valid value for %s\", vs, value.Type().String())\n\t\t}\n\t\treturn true, setArray(vs, value, field)\n\tdefault:\n\t\tvar val string\n\t\tif !ok {\n\t\t\tval = opt.defaultValue\n\t\t}\n\n\t\tif len(vs) > 0 {\n\t\t\tval = vs[0]\n\t\t}\n\t\treturn true, setWithProperType(val, value, field)\n\t}\n}\n\nfunc setWithProperType(val string, value reflect.Value, field reflect.StructField) error {\n\tswitch value.Kind() {\n\tcase reflect.Int:\n\t\treturn setIntField(val, 0, value)\n\tcase reflect.Int8:\n\t\treturn setIntField(val, 8, value)\n\tcase reflect.Int16:\n\t\treturn setIntField(val, 16, value)\n\tcase reflect.Int32:\n\t\treturn setIntField(val, 32, value)\n\tcase reflect.Int64:\n\t\tswitch value.Interface().(type) {\n\t\tcase time.Duration:\n\t\t\treturn setTimeDuration(val, value)\n\t\t}\n\t\treturn setIntField(val, 64, value)\n\tcase reflect.Uint:\n\t\treturn setUintField(val, 0, value)\n\tcase reflect.Uint8:\n\t\treturn setUintField(val, 8, value)\n\tcase reflect.Uint16:\n[exit code 0]"
+    },
+    {
+      "id": "resp_bGl0ZWxsbTpjdXN0b21fbGxtX3Byb3ZpZGVyOm9wZW5haTttb2RlbF9pZDpOb25lO3Jlc3BvbnNlX2lkOnJlc3BfMDYwOWMyZDBiMGExZjQ4YTAwNjk4ZDk1ZGRlM2FjODE5Mzg3N2UxYTVlOTg3MTlhYWQ=",
+      "created_at": 1770886621,
+      "error": null,
+      "incomplete_details": null,
+      "instructions": null,
+      "metadata": {},
+      "model": "gpt-5.2-2025-12-11",
+      "object": "response",
+      "output": [
+        {
+          "arguments": "{\"command\":\"cd /testbed && sed -n '220,520p' binding/form_mapping.go\"}",
+          "call_id": "call_7FiQrEVpguIajgJiuOVAiL4g",
+          "name": "bash",
+          "type": "function_call",
+          "id": "fc_0609c2d0b0a1f48a00698d95de58408193803584dba6fc2a08",
+          "status": "completed"
+        }
+      ],
+      "parallel_tool_calls": true,
+      "temperature": 1.0,
+      "tool_choice": "auto",
+      "tools": [
+        {
+          "name": "bash",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "description": "The bash command to execute"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "strict": true,
+          "type": "function",
+          "description": "Execute a bash command"
+        }
+      ],
+      "top_p": 0.98,
+      "max_output_tokens": null,
+      "previous_response_id": null,
+      "reasoning": {
+        "effort": "high",
+        "summary": null
+      },
+      "status": "completed",
+      "text": {
+        "format": {
+          "type": "text"
+        },
+        "verbosity": "medium"
+      },
+      "truncation": "disabled",
+      "usage": {
+        "input_tokens": 8379,
+        "input_tokens_details": {
+          "audio_tokens": null,
+          "cached_tokens": 6656,
+          "text_tokens": null
+        },
+        "output_tokens": 35,
+        "output_tokens_details": {
+          "reasoning_tokens": 0,
+          "text_tokens": null
+        },
+        "total_tokens": 8414,
+        "cost": null
+      },
+      "user": null,
+      "store": true,
+      "background": false,
+      "billing": {
+        "payer": "developer"
+      },
+      "completed_at": 1770886622,
+      "frequency_penalty": 0.0,
+      "max_tool_calls": null,
+      "presence_penalty": 0.0,
+      "prompt_cache_key": null,
+      "prompt_cache_retention": null,
+      "safety_identifier": null,
+      "service_tier": "default",
+      "top_logprobs": 0,
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && sed -n '220,520p' binding/form_mapping.go",
+            "tool_call_id": "call_7FiQrEVpguIajgJiuOVAiL4g"
+          }
+        ],
+        "cost": 0.00467005,
+        "timestamp": 1770886622.996661
+      }
+    },
+    {
+      "extra": {
+        "raw_output": "\tcase reflect.Uint16:\n\t\treturn setUintField(val, 16, value)\n\tcase reflect.Uint32:\n\t\treturn setUintField(val, 32, value)\n\tcase reflect.Uint64:\n\t\treturn setUintField(val, 64, value)\n\tcase reflect.Bool:\n\t\treturn setBoolField(val, value)\n\tcase reflect.Float32:\n\t\treturn setFloatField(val, 32, value)\n\tcase reflect.Float64:\n\t\treturn setFloatField(val, 64, value)\n\tcase reflect.String:\n\t\tvalue.SetString(val)\n\tcase reflect.Struct:\n\t\tswitch value.Interface().(type) {\n\t\tcase time.Time:\n\t\t\treturn setTimeField(val, field, value)\n\t\t}\n\t\treturn json.Unmarshal(bytesconv.StringToBytes(val), value.Addr().Interface())\n\tcase reflect.Map:\n\t\treturn json.Unmarshal(bytesconv.StringToBytes(val), value.Addr().Interface())\n\tcase reflect.Ptr:\n\t\tif !value.Elem().IsValid() {\n\t\t\tvalue.Set(reflect.New(value.Type().Elem()))\n\t\t}\n\t\treturn setWithProperType(val, value.Elem(), field)\n\tdefault:\n\t\treturn errUnknownType\n\t}\n\treturn nil\n}\n\nfunc setIntField(val string, bitSize int, field reflect.Value) error {\n\tif val == \"\" {\n\t\tval = \"0\"\n\t}\n\tintVal, err := strconv.ParseInt(val, 10, bitSize)\n\tif err == nil {\n\t\tfield.SetInt(intVal)\n\t}\n\treturn err\n}\n\nfunc setUintField(val string, bitSize int, field reflect.Value) error {\n\tif val == \"\" {\n\t\tval = \"0\"\n\t}\n\tuintVal, err := strconv.ParseUint(val, 10, bitSize)\n\tif err == nil {\n\t\tfield.SetUint(uintVal)\n\t}\n\treturn err\n}\n\nfunc setBoolField(val string, field reflect.Value) error {\n\tif val == \"\" {\n\t\tval = \"false\"\n\t}\n\tboolVal, err := strconv.ParseBool(val)\n\tif err == nil {\n\t\tfield.SetBool(boolVal)\n\t}\n\treturn err\n}\n\nfunc setFloatField(val string, bitSize int, field reflect.Value) error {\n\tif val == \"\" {\n\t\tval = \"0.0\"\n\t}\n\tfloatVal, err := strconv.ParseFloat(val, bitSize)\n\tif err == nil {\n\t\tfield.SetFloat(floatVal)\n\t}\n\treturn err\n}\n\nfunc setTimeField(val string, structField reflect.StructField, value reflect.Value) error {\n\ttimeFormat := structField.Tag.Get(\"time_format\")\n\tif timeFormat == \"\" {\n\t\ttimeFormat = time.RFC3339\n\t}\n\n\tswitch tf := strings.ToLower(timeFormat); tf {\n\tcase \"unix\", \"unixnano\":\n\t\ttv, err := strconv.ParseInt(val, 10, 64)\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n\n\t\td := time.Duration(1)\n\t\tif tf == \"unixnano\" {\n\t\t\td = time.Second\n\t\t}\n\n\t\tt := time.Unix(tv/int64(d), tv%int64(d))\n\t\tvalue.Set(reflect.ValueOf(t))\n\t\treturn nil\n\t}\n\n\tif val == \"\" {\n\t\tvalue.Set(reflect.ValueOf(time.Time{}))\n\t\treturn nil\n\t}\n\n\tl := time.Local\n\tif isUTC, _ := strconv.ParseBool(structField.Tag.Get(\"time_utc\")); isUTC {\n\t\tl = time.UTC\n\t}\n\n\tif locTag := structField.Tag.Get(\"time_location\"); locTag != \"\" {\n\t\tloc, err := time.LoadLocation(locTag)\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n\t\tl = loc\n\t}\n\n\tt, err := time.ParseInLocation(timeFormat, val, l)\n\tif err != nil {\n\t\treturn err\n\t}\n\n\tvalue.Set(reflect.ValueOf(t))\n\treturn nil\n}\n\nfunc setArray(vals []string, value reflect.Value, field reflect.StructField) error {\n\tfor i, s := range vals {\n\t\terr := setWithProperType(s, value.Index(i), field)\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n\t}\n\treturn nil\n}\n\nfunc setSlice(vals []string, value reflect.Value, field reflect.StructField) error {\n\tslice := reflect.MakeSlice(value.Type(), len(vals), len(vals))\n\terr := setArray(vals, slice, field)\n\tif err != nil {\n\t\treturn err\n\t}\n\tvalue.Set(slice)\n\treturn nil\n}\n\nfunc setTimeDuration(val string, value reflect.Value) error {\n\td, err := time.ParseDuration(val)\n\tif err != nil {\n\t\treturn err\n\t}\n\tvalue.Set(reflect.ValueOf(d))\n\treturn nil\n}\n\nfunc head(str, sep string) (head string, tail string) {\n\tidx := strings.Index(str, sep)\n\tif idx < 0 {\n\t\treturn str, \"\"\n\t}\n\treturn str[:idx], str[idx+len(sep):]\n}\n\nfunc setFormMap(ptr any, form map[string][]string) error {\n\tel := reflect.TypeOf(ptr).Elem()\n\n\tif el.Kind() == reflect.Slice {\n\t\tptrMap, ok := ptr.(map[string][]string)\n\t\tif !ok {\n\t\t\treturn ErrConvertMapStringSlice\n\t\t}\n\t\tfor k, v := range form {\n\t\t\tptrMap[k] = v\n\t\t}\n\n\t\treturn nil\n\t}\n\n\tptrMap, ok := ptr.(map[string]string)\n\tif !ok {\n\t\treturn ErrConvertToMapString\n\t}\n\tfor k, v := range form {\n\t\tptrMap[k] = v[len(v)-1] // pick last\n\t}\n\n\treturn nil\n}\n",
+        "returncode": 0,
+        "timestamp": 1770886623.04479,
+        "exception_info": ""
+      },
+      "type": "function_call_output",
+      "call_id": "call_7FiQrEVpguIajgJiuOVAiL4g",
+      "output": "\tcase reflect.Uint16:\n\t\treturn setUintField(val, 16, value)\n\tcase reflect.Uint32:\n\t\treturn setUintField(val, 32, value)\n\tcase reflect.Uint64:\n\t\treturn setUintField(val, 64, value)\n\tcase reflect.Bool:\n\t\treturn setBoolField(val, value)\n\tcase reflect.Float32:\n\t\treturn setFloatField(val, 32, value)\n\tcase reflect.Float64:\n\t\treturn setFloatField(val, 64, value)\n\tcase reflect.String:\n\t\tvalue.SetString(val)\n\tcase reflect.Struct:\n\t\tswitch value.Interface().(type) {\n\t\tcase time.Time:\n\t\t\treturn setTimeField(val, field, value)\n\t\t}\n\t\treturn json.Unmarshal(bytesconv.StringToBytes(val), value.Addr().Interface())\n\tcase reflect.Map:\n\t\treturn json.Unmarshal(bytesconv.StringToBytes(val), value.Addr().Interface())\n\tcase reflect.Ptr:\n\t\tif !value.Elem().IsValid() {\n\t\t\tvalue.Set(reflect.New(value.Type().Elem()))\n\t\t}\n\t\treturn setWithProperType(val, value.Elem(), field)\n\tdefault:\n\t\treturn errUnknownType\n\t}\n\treturn nil\n}\n\nfunc setIntField(val string, bitSize int, field reflect.Value) error {\n\tif val == \"\" {\n\t\tval = \"0\"\n\t}\n\tintVal, err := strconv.ParseInt(val, 10, bitSize)\n\tif err == nil {\n\t\tfield.SetInt(intVal)\n\t}\n\treturn err\n}\n\nfunc setUintField(val string, bitSize int, field reflect.Value) error {\n\tif val == \"\" {\n\t\tval = \"0\"\n\t}\n\tuintVal, err := strconv.ParseUint(val, 10, bitSize)\n\tif err == nil {\n\t\tfield.SetUint(uintVal)\n\t}\n\treturn err\n}\n\nfunc setBoolField(val string, field reflect.Value) error {\n\tif val == \"\" {\n\t\tval = \"false\"\n\t}\n\tboolVal, err := strconv.ParseBool(val)\n\tif err == nil {\n\t\tfield.SetBool(boolVal)\n\t}\n\treturn err\n}\n\nfunc setFloatField(val string, bitSize int, field reflect.Value) error {\n\tif val == \"\" {\n\t\tval = \"0.0\"\n\t}\n\tfloatVal, err := strconv.ParseFloat(val, bitSize)\n\tif err == nil {\n\t\tfield.SetFloat(floatVal)\n\t}\n\treturn err\n}\n\nfunc setTimeField(val string, structField reflect.StructField, value reflect.Value) error {\n\ttimeFormat := structField.Tag.Get(\"time_format\")\n\tif timeFormat == \"\" {\n\t\ttimeFormat = time.RFC3339\n\t}\n\n\tswitch tf := strings.ToLower(timeFormat); tf {\n\tcase \"unix\", \"unixnano\":\n\t\ttv, err := strconv.ParseInt(val, 10, 64)\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n\n\t\td := time.Duration(1)\n\t\tif tf == \"unixnano\" {\n\t\t\td = time.Second\n\t\t}\n\n\t\tt := time.Unix(tv/int64(d), tv%int64(d))\n\t\tvalue.Set(reflect.ValueOf(t))\n\t\treturn nil\n\t}\n\n\tif val == \"\" {\n\t\tvalue.Set(reflect.ValueOf(time.Time{}))\n\t\treturn nil\n\t}\n\n\tl := time.Local\n\tif isUTC, _ := strconv.ParseBool(structField.Tag.Get(\"time_utc\")); isUTC {\n\t\tl = time.UTC\n\t}\n\n\tif locTag := structField.Tag.Get(\"time_location\"); locTag != \"\" {\n\t\tloc, err := time.LoadLocation(locTag)\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n\t\tl = loc\n\t}\n\n\tt, err := time.ParseInLocation(timeFormat, val, l)\n\tif err != nil {\n\t\treturn err\n\t}\n\n\tvalue.Set(reflect.ValueOf(t))\n\treturn nil\n}\n\nfunc setArray(vals []string, value reflect.Value, field reflect.StructField) error {\n\tfor i, s := range vals {\n\t\terr := setWithProperType(s, value.Index(i), field)\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n\t}\n\treturn nil\n}\n\nfunc setSlice(vals []string, value reflect.Value, field reflect.StructField) error {\n\tslice := reflect.MakeSlice(value.Type(), len(vals), len(vals))\n\terr := setArray(vals, slice, field)\n\tif err != nil {\n\t\treturn err\n\t}\n\tvalue.Set(slice)\n\treturn nil\n}\n\nfunc setTimeDuration(val string, value reflect.Value) error {\n\td, err := time.ParseDuration(val)\n\tif err != nil {\n\t\treturn err\n\t}\n\tvalue.Set(reflect.ValueOf(d))\n\treturn nil\n}\n\nfunc head(str, sep string) (head string, tail string) {\n\tidx := strings.Index(str, sep)\n\tif idx < 0 {\n\t\treturn str, \"\"\n\t}\n\treturn str[:idx], str[idx+len(sep):]\n}\n\nfunc setFormMap(ptr any, form map[string][]string) error {\n\tel := reflect.TypeOf(ptr).Elem()\n\n\tif el.Kind() == reflect.Slice {\n\t\tptrMap, ok := ptr.(map[string][]string)\n\t\tif !ok {\n\t\t\treturn ErrConvertMapStringSlice\n\t\t}\n\t\tfor k, v := range form {\n\t\t\tptrMap[k] = v\n\t\t}\n\n\t\treturn nil\n\t}\n\n\tptrMap, ok := ptr.(map[string]string)\n\tif !ok {\n\t\treturn ErrConvertToMapString\n\t}\n\tfor k, v := range form {\n\t\tptrMap[k] = v[len(v)-1] // pick last\n\t}\n\n\treturn nil\n}\n[exit code 0]"
+    },
+    {
+      "id": "resp_bGl0ZWxsbTpjdXN0b21fbGxtX3Byb3ZpZGVyOm9wZW5haTttb2RlbF9pZDpOb25lO3Jlc3BvbnNlX2lkOnJlc3BfMDYwOWMyZDBiMGExZjQ4YTAwNjk4ZDk1ZGY1M2E4ODE5MzgzNDBiM2FjMzM0MzZiMDY=",
+      "created_at": 1770886623,
+      "error": null,
+      "incomplete_details": null,
+      "instructions": null,
+      "metadata": {},
+      "model": "gpt-5.2-2025-12-11",
+      "object": "response",
+      "output": [
+        {
+          "id": "rs_0609c2d0b0a1f48a00698d95dfd58c81938580d146d9efcc43",
+          "summary": [],
+          "type": "reasoning",
+          "content": null,
+          "encrypted_content": null,
+          "status": null
+        },
+        {
+          "arguments": "{\"command\":\"cd /testbed && sed -n '1,200p' binding/multipart_form.go\"}",
+          "call_id": "call_qYhsWU8SmehdZS88c8qtiyDA",
+          "name": "bash",
+          "type": "function_call",
+          "id": "fc_0609c2d0b0a1f48a00698d960236088193bb7ec26526cf4334",
+          "status": "completed"
+        }
+      ],
+      "parallel_tool_calls": true,
+      "temperature": 1.0,
+      "tool_choice": "auto",
+      "tools": [
+        {
+          "name": "bash",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "description": "The bash command to execute"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "strict": true,
+          "type": "function",
+          "description": "Execute a bash command"
+        }
+      ],
+      "top_p": 0.98,
+      "max_output_tokens": null,
+      "previous_response_id": null,
+      "reasoning": {
+        "effort": "high",
+        "summary": null
+      },
+      "status": "completed",
+      "text": {
+        "format": {
+          "type": "text"
+        },
+        "verbosity": "medium"
+      },
+      "truncation": "disabled",
+      "usage": {
+        "input_tokens": 9568,
+        "input_tokens_details": {
+          "audio_tokens": null,
+          "cached_tokens": 8320,
+          "text_tokens": null
+        },
+        "output_tokens": 2129,
+        "output_tokens_details": {
+          "reasoning_tokens": 2091,
+          "text_tokens": null
+        },
+        "total_tokens": 11697,
+        "cost": null
+      },
+      "user": null,
+      "store": true,
+      "background": false,
+      "billing": {
+        "payer": "developer"
+      },
+      "completed_at": 1770886658,
+      "frequency_penalty": 0.0,
+      "max_tool_calls": null,
+      "presence_penalty": 0.0,
+      "prompt_cache_key": null,
+      "prompt_cache_retention": null,
+      "safety_identifier": null,
+      "service_tier": "default",
+      "top_logprobs": 0,
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && sed -n '1,200p' binding/multipart_form.go",
+            "tool_call_id": "call_qYhsWU8SmehdZS88c8qtiyDA"
+          }
+        ],
+        "cost": 0.033446,
+        "timestamp": 1770886658.832076
+      }
+    },
+    {
+      "extra": {
+        "raw_output": "sed: can't read binding/multipart_form.go: No such file or directory\n",
+        "returncode": 2,
+        "timestamp": 1770886658.91289,
+        "exception_info": ""
+      },
+      "type": "function_call_output",
+      "call_id": "call_qYhsWU8SmehdZS88c8qtiyDA",
+      "output": "sed: can't read binding/multipart_form.go: No such file or directory\n[exit code 2]"
+    },
+    {
+      "id": "resp_bGl0ZWxsbTpjdXN0b21fbGxtX3Byb3ZpZGVyOm9wZW5haTttb2RlbF9pZDpOb25lO3Jlc3BvbnNlX2lkOnJlc3BfMDYwOWMyZDBiMGExZjQ4YTAwNjk4ZDk2MDJmZDEwODE5Mzk1MDFiZWY4YmEwNjcwNGQ=",
+      "created_at": 1770886659,
+      "error": null,
+      "incomplete_details": null,
+      "instructions": null,
+      "metadata": {},
+      "model": "gpt-5.2-2025-12-11",
+      "object": "response",
+      "output": [
+        {
+          "id": "rs_0609c2d0b0a1f48a00698d960375248193bb64e6e7426ef6f2",
+          "summary": [],
+          "type": "reasoning",
+          "content": null,
+          "encrypted_content": null,
+          "status": null
+        },
+        {
+          "arguments": "{\"command\":\"cd /testbed && ls binding\"}",
+          "call_id": "call_JLRK9qvWSehDRm41YaFSPrg1",
+          "name": "bash",
+          "type": "function_call",
+          "id": "fc_0609c2d0b0a1f48a00698d9603b0c88193930719fcde233cc6",
+          "status": "completed"
+        }
+      ],
+      "parallel_tool_calls": true,
+      "temperature": 1.0,
+      "tool_choice": "auto",
+      "tools": [
+        {
+          "name": "bash",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "description": "The bash command to execute"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "strict": true,
+          "type": "function",
+          "description": "Execute a bash command"
+        }
+      ],
+      "top_p": 0.98,
+      "max_output_tokens": null,
+      "previous_response_id": null,
+      "reasoning": {
+        "effort": "high",
+        "summary": null
+      },
+      "status": "completed",
+      "text": {
+        "format": {
+          "type": "text"
+        },
+        "verbosity": "medium"
+      },
+      "truncation": "disabled",
+      "usage": {
+        "input_tokens": 11730,
+        "input_tokens_details": {
+          "audio_tokens": null,
+          "cached_tokens": 11520,
+          "text_tokens": null
+        },
+        "output_tokens": 35,
+        "output_tokens_details": {
+          "reasoning_tokens": 9,
+          "text_tokens": null
+        },
+        "total_tokens": 11765,
+        "cost": null
+      },
+      "user": null,
+      "store": true,
+      "background": false,
+      "billing": {
+        "payer": "developer"
+      },
+      "completed_at": 1770886659,
+      "frequency_penalty": 0.0,
+      "max_tool_calls": null,
+      "presence_penalty": 0.0,
+      "prompt_cache_key": null,
+      "prompt_cache_retention": null,
+      "safety_identifier": null,
+      "service_tier": "default",
+      "top_logprobs": 0,
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && ls binding",
+            "tool_call_id": "call_JLRK9qvWSehDRm41YaFSPrg1"
+          }
+        ],
+        "cost": 0.0028735,
+        "timestamp": 1770886660.2062278
+      }
+    },
+    {
+      "extra": {
+        "raw_output": "binding.go\nbinding_msgpack_test.go\nbinding_nomsgpack.go\nbinding_test.go\ndefault_validator.go\ndefault_validator_benchmark_test.go\ndefault_validator_test.go\nform.go\nform_mapping.go\nform_mapping_benchmark_test.go\nform_mapping_test.go\nheader.go\njson.go\njson_test.go\nmsgpack.go\nmsgpack_test.go\nmultipart_form_mapping.go\nmultipart_form_mapping_test.go\nprotobuf.go\nquery.go\ntoml.go\ntoml_test.go\nuri.go\nvalidate_test.go\nxml.go\nxml_test.go\nyaml.go\nyaml_test.go\n",
+        "returncode": 0,
+        "timestamp": 1770886660.2532082,
+        "exception_info": ""
+      },
+      "type": "function_call_output",
+      "call_id": "call_JLRK9qvWSehDRm41YaFSPrg1",
+      "output": "binding.go\nbinding_msgpack_test.go\nbinding_nomsgpack.go\nbinding_test.go\ndefault_validator.go\ndefault_validator_benchmark_test.go\ndefault_validator_test.go\nform.go\nform_mapping.go\nform_mapping_benchmark_test.go\nform_mapping_test.go\nheader.go\njson.go\njson_test.go\nmsgpack.go\nmsgpack_test.go\nmultipart_form_mapping.go\nmultipart_form_mapping_test.go\nprotobuf.go\nquery.go\ntoml.go\ntoml_test.go\nuri.go\nvalidate_test.go\nxml.go\nxml_test.go\nyaml.go\nyaml_test.go\n[exit code 0]"
+    },
+    {
+      "id": "resp_bGl0ZWxsbTpjdXN0b21fbGxtX3Byb3ZpZGVyOm9wZW5haTttb2RlbF9pZDpOb25lO3Jlc3BvbnNlX2lkOnJlc3BfMDYwOWMyZDBiMGExZjQ4YTAwNjk4ZDk2MDQ1M2E4ODE5Mzg2NGRmYzg4MTc5NTVhNWM=",
+      "created_at": 1770886660,
+      "error": null,
+      "incomplete_details": null,
+      "instructions": null,
+      "metadata": {},
+      "model": "gpt-5.2-2025-12-11",
+      "object": "response",
+      "output": [
+        {
+          "arguments": "{\"command\":\"cd /testbed && sed -n '1,200p' binding/form.go\"}",
+          "call_id": "call_zbNgUAuGmrz8GDyUVkRnSuiW",
+          "name": "bash",
+          "type": "function_call",
+          "id": "fc_0609c2d0b0a1f48a00698d9604f30c8193880b38bda5f36be4",
+          "status": "completed"
+        }
+      ],
+      "parallel_tool_calls": true,
+      "temperature": 1.0,
+      "tool_choice": "auto",
+      "tools": [
+        {
+          "name": "bash",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "description": "The bash command to execute"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "strict": true,
+          "type": "function",
+          "description": "Execute a bash command"
+        }
+      ],
+      "top_p": 0.98,
+      "max_output_tokens": null,
+      "previous_response_id": null,
+      "reasoning": {
+        "effort": "high",
+        "summary": null
+      },
+      "status": "completed",
+      "text": {
+        "format": {
+          "type": "text"
+        },
+        "verbosity": "medium"
+      },
+      "truncation": "disabled",
+      "usage": {
+        "input_tokens": 11902,
+        "input_tokens_details": {
+          "audio_tokens": null,
+          "cached_tokens": 11648,
+          "text_tokens": null
+        },
+        "output_tokens": 34,
+        "output_tokens_details": {
+          "reasoning_tokens": 0,
+          "text_tokens": null
+        },
+        "total_tokens": 11936,
+        "cost": null
+      },
+      "user": null,
+      "store": true,
+      "background": false,
+      "billing": {
+        "payer": "developer"
+      },
+      "completed_at": 1770886661,
+      "frequency_penalty": 0.0,
+      "max_tool_calls": null,
+      "presence_penalty": 0.0,
+      "prompt_cache_key": null,
+      "prompt_cache_retention": null,
+      "safety_identifier": null,
+      "service_tier": "default",
+      "top_logprobs": 0,
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && sed -n '1,200p' binding/form.go",
+            "tool_call_id": "call_zbNgUAuGmrz8GDyUVkRnSuiW"
+          }
+        ],
+        "cost": 0.0029589,
+        "timestamp": 1770886661.5936286
+      }
+    },
+    {
+      "extra": {
+        "raw_output": "// Copyright 2014 Manu Martinez-Almeida. All rights reserved.\n// Use of this source code is governed by a MIT style\n// license that can be found in the LICENSE file.\n\npackage binding\n\nimport (\n\t\"errors\"\n\t\"net/http\"\n)\n\nconst defaultMemory = 32 << 20\n\ntype formBinding struct{}\ntype formPostBinding struct{}\ntype formMultipartBinding struct{}\n\nfunc (formBinding) Name() string {\n\treturn \"form\"\n}\n\nfunc (formBinding) Bind(req *http.Request, obj any) error {\n\tif err := req.ParseForm(); err != nil {\n\t\treturn err\n\t}\n\tif err := req.ParseMultipartForm(defaultMemory); err != nil && !errors.Is(err, http.ErrNotMultipart) {\n\t\treturn err\n\t}\n\tif err := mapForm(obj, req.Form); err != nil {\n\t\treturn err\n\t}\n\treturn validate(obj)\n}\n\nfunc (formPostBinding) Name() string {\n\treturn \"form-urlencoded\"\n}\n\nfunc (formPostBinding) Bind(req *http.Request, obj any) error {\n\tif err := req.ParseForm(); err != nil {\n\t\treturn err\n\t}\n\tif err := mapForm(obj, req.PostForm); err != nil {\n\t\treturn err\n\t}\n\treturn validate(obj)\n}\n\nfunc (formMultipartBinding) Name() string {\n\treturn \"multipart/form-data\"\n}\n\nfunc (formMultipartBinding) Bind(req *http.Request, obj any) error {\n\tif err := req.ParseMultipartForm(defaultMemory); err != nil {\n\t\treturn err\n\t}\n\tif err := mappingByPtr(obj, (*multipartRequest)(req), \"form\"); err != nil {\n\t\treturn err\n\t}\n\n\treturn validate(obj)\n}\n",
+        "returncode": 0,
+        "timestamp": 1770886661.6556606,
+        "exception_info": ""
+      },
+      "type": "function_call_output",
+      "call_id": "call_zbNgUAuGmrz8GDyUVkRnSuiW",
+      "output": "// Copyright 2014 Manu Martinez-Almeida. All rights reserved.\n// Use of this source code is governed by a MIT style\n// license that can be found in the LICENSE file.\n\npackage binding\n\nimport (\n\t\"errors\"\n\t\"net/http\"\n)\n\nconst defaultMemory = 32 << 20\n\ntype formBinding struct{}\ntype formPostBinding struct{}\ntype formMultipartBinding struct{}\n\nfunc (formBinding) Name() string {\n\treturn \"form\"\n}\n\nfunc (formBinding) Bind(req *http.Request, obj any) error {\n\tif err := req.ParseForm(); err != nil {\n\t\treturn err\n\t}\n\tif err := req.ParseMultipartForm(defaultMemory); err != nil && !errors.Is(err, http.ErrNotMultipart) {\n\t\treturn err\n\t}\n\tif err := mapForm(obj, req.Form); err != nil {\n\t\treturn err\n\t}\n\treturn validate(obj)\n}\n\nfunc (formPostBinding) Name() string {\n\treturn \"form-urlencoded\"\n}\n\nfunc (formPostBinding) Bind(req *http.Request, obj any) error {\n\tif err := req.ParseForm(); err != nil {\n\t\treturn err\n\t}\n\tif err := mapForm(obj, req.PostForm); err != nil {\n\t\treturn err\n\t}\n\treturn validate(obj)\n}\n\nfunc (formMultipartBinding) Name() string {\n\treturn \"multipart/form-data\"\n}\n\nfunc (formMultipartBinding) Bind(req *http.Request, obj any) error {\n\tif err := req.ParseMultipartForm(defaultMemory); err != nil {\n\t\treturn err\n\t}\n\tif err := mappingByPtr(obj, (*multipartRequest)(req), \"form\"); err != nil {\n\t\treturn err\n\t}\n\n\treturn validate(obj)\n}\n[exit code 0]"
+    },
+    {
+      "id": "resp_bGl0ZWxsbTpjdXN0b21fbGxtX3Byb3ZpZGVyOm9wZW5haTttb2RlbF9pZDpOb25lO3Jlc3BvbnNlX2lkOnJlc3BfMDYwOWMyZDBiMGExZjQ4YTAwNjk4ZDk2MDViYzdjODE5M2JkMTA1ZWQ5YTYyZTY4Mzg=",
+      "created_at": 1770886661,
+      "error": null,
+      "incomplete_details": null,
+      "instructions": null,
+      "metadata": {},
+      "model": "gpt-5.2-2025-12-11",
+      "object": "response",
+      "output": [
+        {
+          "id": "rs_0609c2d0b0a1f48a00698d960676e8819388f845c258760537",
+          "summary": [],
+          "type": "reasoning",
+          "content": null,
+          "encrypted_content": null,
+          "status": null
+        },
+        {
+          "arguments": "{\"command\":\"cd /testbed && sed -n '1,200p' binding/multipart_form_mapping_test.go\"}",
+          "call_id": "call_4pVsy1vI9156UGzlaX4KWzC1",
+          "name": "bash",
+          "type": "function_call",
+          "id": "fc_0609c2d0b0a1f48a00698d960738bc8193b158974870b1bb26",
+          "status": "completed"
+        }
+      ],
+      "parallel_tool_calls": true,
+      "temperature": 1.0,
+      "tool_choice": "auto",
+      "tools": [
+        {
+          "name": "bash",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "description": "The bash command to execute"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "strict": true,
+          "type": "function",
+          "description": "Execute a bash command"
+        }
+      ],
+      "top_p": 0.98,
+      "max_output_tokens": null,
+      "previous_response_id": null,
+      "reasoning": {
+        "effort": "high",
+        "summary": null
+      },
+      "status": "completed",
+      "text": {
+        "format": {
+          "type": "text"
+        },
+        "verbosity": "medium"
+      },
+      "truncation": "disabled",
+      "usage": {
+        "input_tokens": 12295,
+        "input_tokens_details": {
+          "audio_tokens": null,
+          "cached_tokens": 0,
+          "text_tokens": null
+        },
+        "output_tokens": 94,
+        "output_tokens_details": {
+          "reasoning_tokens": 54,
+          "text_tokens": null
+        },
+        "total_tokens": 12389,
+        "cost": null
+      },
+      "user": null,
+      "store": true,
+      "background": false,
+      "billing": {
+        "payer": "developer"
+      },
+      "completed_at": 1770886663,
+      "frequency_penalty": 0.0,
+      "max_tool_calls": null,
+      "presence_penalty": 0.0,
+      "prompt_cache_key": null,
+      "prompt_cache_retention": null,
+      "safety_identifier": null,
+      "service_tier": "default",
+      "top_logprobs": 0,
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && sed -n '1,200p' binding/multipart_form_mapping_test.go",
+            "tool_call_id": "call_4pVsy1vI9156UGzlaX4KWzC1"
+          }
+        ],
+        "cost": 0.022832250000000002,
+        "timestamp": 1770886663.903134
+      }
+    },
+    {
+      "extra": {
+        "raw_output": "// Copyright 2019 Gin Core Team. All rights reserved.\n// Use of this source code is governed by a MIT style\n// license that can be found in the LICENSE file.\n\npackage binding\n\nimport (\n\t\"bytes\"\n\t\"io\"\n\t\"mime/multipart\"\n\t\"net/http\"\n\t\"testing\"\n\n\t\"github.com/stretchr/testify/assert\"\n)\n\nfunc TestFormMultipartBindingBindOneFile(t *testing.T) {\n\tvar s struct {\n\t\tFileValue   multipart.FileHeader     `form:\"file\"`\n\t\tFilePtr     *multipart.FileHeader    `form:\"file\"`\n\t\tSliceValues []multipart.FileHeader   `form:\"file\"`\n\t\tSlicePtrs   []*multipart.FileHeader  `form:\"file\"`\n\t\tArrayValues [1]multipart.FileHeader  `form:\"file\"`\n\t\tArrayPtrs   [1]*multipart.FileHeader `form:\"file\"`\n\t}\n\tfile := testFile{\"file\", \"file1\", []byte(\"hello\")}\n\n\treq := createRequestMultipartFiles(t, file)\n\terr := FormMultipart.Bind(req, &s)\n\tassert.NoError(t, err)\n\n\tassertMultipartFileHeader(t, &s.FileValue, file)\n\tassertMultipartFileHeader(t, s.FilePtr, file)\n\tassert.Len(t, s.SliceValues, 1)\n\tassertMultipartFileHeader(t, &s.SliceValues[0], file)\n\tassert.Len(t, s.SlicePtrs, 1)\n\tassertMultipartFileHeader(t, s.SlicePtrs[0], file)\n\tassertMultipartFileHeader(t, &s.ArrayValues[0], file)\n\tassertMultipartFileHeader(t, s.ArrayPtrs[0], file)\n}\n\nfunc TestFormMultipartBindingBindTwoFiles(t *testing.T) {\n\tvar s struct {\n\t\tSliceValues []multipart.FileHeader   `form:\"file\"`\n\t\tSlicePtrs   []*multipart.FileHeader  `form:\"file\"`\n\t\tArrayValues [2]multipart.FileHeader  `form:\"file\"`\n\t\tArrayPtrs   [2]*multipart.FileHeader `form:\"file\"`\n\t}\n\tfiles := []testFile{\n\t\t{\"file\", \"file1\", []byte(\"hello\")},\n\t\t{\"file\", \"file2\", []byte(\"world\")},\n\t}\n\n\treq := createRequestMultipartFiles(t, files...)\n\terr := FormMultipart.Bind(req, &s)\n\tassert.NoError(t, err)\n\n\tassert.Len(t, s.SliceValues, len(files))\n\tassert.Len(t, s.SlicePtrs, len(files))\n\tassert.Len(t, s.ArrayValues, len(files))\n\tassert.Len(t, s.ArrayPtrs, len(files))\n\n\tfor i, file := range files {\n\t\tassertMultipartFileHeader(t, &s.SliceValues[i], file)\n\t\tassertMultipartFileHeader(t, s.SlicePtrs[i], file)\n\t\tassertMultipartFileHeader(t, &s.ArrayValues[i], file)\n\t\tassertMultipartFileHeader(t, s.ArrayPtrs[i], file)\n\t}\n}\n\nfunc TestFormMultipartBindingBindError(t *testing.T) {\n\tfiles := []testFile{\n\t\t{\"file\", \"file1\", []byte(\"hello\")},\n\t\t{\"file\", \"file2\", []byte(\"world\")},\n\t}\n\n\tfor _, tt := range []struct {\n\t\tname string\n\t\ts    any\n\t}{\n\t\t{\"wrong type\", &struct {\n\t\t\tFiles int `form:\"file\"`\n\t\t}{}},\n\t\t{\"wrong array size\", &struct {\n\t\t\tFiles [1]*multipart.FileHeader `form:\"file\"`\n\t\t}{}},\n\t\t{\"wrong slice type\", &struct {\n\t\t\tFiles []int `form:\"file\"`\n\t\t}{}},\n\t} {\n\t\treq := createRequestMultipartFiles(t, files...)\n\t\terr := FormMultipart.Bind(req, tt.s)\n\t\tassert.Error(t, err)\n\t}\n}\n\ntype testFile struct {\n\tFieldname string\n\tFilename  string\n\tContent   []byte\n}\n\nfunc createRequestMultipartFiles(t *testing.T, files ...testFile) *http.Request {\n\tvar body bytes.Buffer\n\n\tmw := multipart.NewWriter(&body)\n\tfor _, file := range files {\n\t\tfw, err := mw.CreateFormFile(file.Fieldname, file.Filename)\n\t\tassert.NoError(t, err)\n\n\t\tn, err := fw.Write(file.Content)\n\t\tassert.NoError(t, err)\n\t\tassert.Equal(t, len(file.Content), n)\n\t}\n\terr := mw.Close()\n\tassert.NoError(t, err)\n\n\treq, err := http.NewRequest(\"POST\", \"/\", &body)\n\tassert.NoError(t, err)\n\n\treq.Header.Set(\"Content-Type\", MIMEMultipartPOSTForm+\"; boundary=\"+mw.Boundary())\n\treturn req\n}\n\nfunc assertMultipartFileHeader(t *testing.T, fh *multipart.FileHeader, file testFile) {\n\tassert.Equal(t, file.Filename, fh.Filename)\n\tassert.Equal(t, int64(len(file.Content)), fh.Size)\n\n\tfl, err := fh.Open()\n\tassert.NoError(t, err)\n\n\tbody, err := io.ReadAll(fl)\n\tassert.NoError(t, err)\n\tassert.Equal(t, string(file.Content), string(body))\n\n\terr = fl.Close()\n\tassert.NoError(t, err)\n}\n",
+        "returncode": 0,
+        "timestamp": 1770886663.955192,
+        "exception_info": ""
+      },
+      "type": "function_call_output",
+      "call_id": "call_4pVsy1vI9156UGzlaX4KWzC1",
+      "output": "// Copyright 2019 Gin Core Team. All rights reserved.\n// Use of this source code is governed by a MIT style\n// license that can be found in the LICENSE file.\n\npackage binding\n\nimport (\n\t\"bytes\"\n\t\"io\"\n\t\"mime/multipart\"\n\t\"net/http\"\n\t\"testing\"\n\n\t\"github.com/stretchr/testify/assert\"\n)\n\nfunc TestFormMultipartBindingBindOneFile(t *testing.T) {\n\tvar s struct {\n\t\tFileValue   multipart.FileHeader     `form:\"file\"`\n\t\tFilePtr     *multipart.FileHeader    `form:\"file\"`\n\t\tSliceValues []multipart.FileHeader   `form:\"file\"`\n\t\tSlicePtrs   []*multipart.FileHeader  `form:\"file\"`\n\t\tArrayValues [1]multipart.FileHeader  `form:\"file\"`\n\t\tArrayPtrs   [1]*multipart.FileHeader `form:\"file\"`\n\t}\n\tfile := testFile{\"file\", \"file1\", []byte(\"hello\")}\n\n\treq := createRequestMultipartFiles(t, file)\n\terr := FormMultipart.Bind(req, &s)\n\tassert.NoError(t, err)\n\n\tassertMultipartFileHeader(t, &s.FileValue, file)\n\tassertMultipartFileHeader(t, s.FilePtr, file)\n\tassert.Len(t, s.SliceValues, 1)\n\tassertMultipartFileHeader(t, &s.SliceValues[0], file)\n\tassert.Len(t, s.SlicePtrs, 1)\n\tassertMultipartFileHeader(t, s.SlicePtrs[0], file)\n\tassertMultipartFileHeader(t, &s.ArrayValues[0], file)\n\tassertMultipartFileHeader(t, s.ArrayPtrs[0], file)\n}\n\nfunc TestFormMultipartBindingBindTwoFiles(t *testing.T) {\n\tvar s struct {\n\t\tSliceValues []multipart.FileHeader   `form:\"file\"`\n\t\tSlicePtrs   []*multipart.FileHeader  `form:\"file\"`\n\t\tArrayValues [2]multipart.FileHeader  `form:\"file\"`\n\t\tArrayPtrs   [2]*multipart.FileHeader `form:\"file\"`\n\t}\n\tfiles := []testFile{\n\t\t{\"file\", \"file1\", []byte(\"hello\")},\n\t\t{\"file\", \"file2\", []byte(\"world\")},\n\t}\n\n\treq := createRequestMultipartFiles(t, files...)\n\terr := FormMultipart.Bind(req, &s)\n\tassert.NoError(t, err)\n\n\tassert.Len(t, s.SliceValues, len(files))\n\tassert.Len(t, s.SlicePtrs, len(files))\n\tassert.Len(t, s.ArrayValues, len(files))\n\tassert.Len(t, s.ArrayPtrs, len(files))\n\n\tfor i, file := range files {\n\t\tassertMultipartFileHeader(t, &s.SliceValues[i], file)\n\t\tassertMultipartFileHeader(t, s.SlicePtrs[i], file)\n\t\tassertMultipartFileHeader(t, &s.ArrayValues[i], file)\n\t\tassertMultipartFileHeader(t, s.ArrayPtrs[i], file)\n\t}\n}\n\nfunc TestFormMultipartBindingBindError(t *testing.T) {\n\tfiles := []testFile{\n\t\t{\"file\", \"file1\", []byte(\"hello\")},\n\t\t{\"file\", \"file2\", []byte(\"world\")},\n\t}\n\n\tfor _, tt := range []struct {\n\t\tname string\n\t\ts    any\n\t}{\n\t\t{\"wrong type\", &struct {\n\t\t\tFiles int `form:\"file\"`\n\t\t}{}},\n\t\t{\"wrong array size\", &struct {\n\t\t\tFiles [1]*multipart.FileHeader `form:\"file\"`\n\t\t}{}},\n\t\t{\"wrong slice type\", &struct {\n\t\t\tFiles []int `form:\"file\"`\n\t\t}{}},\n\t} {\n\t\treq := createRequestMultipartFiles(t, files...)\n\t\terr := FormMultipart.Bind(req, tt.s)\n\t\tassert.Error(t, err)\n\t}\n}\n\ntype testFile struct {\n\tFieldname string\n\tFilename  string\n\tContent   []byte\n}\n\nfunc createRequestMultipartFiles(t *testing.T, files ...testFile) *http.Request {\n\tvar body bytes.Buffer\n\n\tmw := multipart.NewWriter(&body)\n\tfor _, file := range files {\n\t\tfw, err := mw.CreateFormFile(file.Fieldname, file.Filename)\n\t\tassert.NoError(t, err)\n\n\t\tn, err := fw.Write(file.Content)\n\t\tassert.NoError(t, err)\n\t\tassert.Equal(t, len(file.Content), n)\n\t}\n\terr := mw.Close()\n\tassert.NoError(t, err)\n\n\treq, err := http.NewRequest(\"POST\", \"/\", &body)\n\tassert.NoError(t, err)\n\n\treq.Header.Set(\"Content-Type\", MIMEMultipartPOSTForm+\"; boundary=\"+mw.Boundary())\n\treturn req\n}\n\nfunc assertMultipartFileHeader(t *testing.T, fh *multipart.FileHeader, file testFile) {\n\tassert.Equal(t, file.Filename, fh.Filename)\n\tassert.Equal(t, int64(len(file.Content)), fh.Size)\n\n\tfl, err := fh.Open()\n\tassert.NoError(t, err)\n\n\tbody, err := io.ReadAll(fl)\n\tassert.NoError(t, err)\n\tassert.Equal(t, string(file.Content), string(body))\n\n\terr = fl.Close()\n\tassert.NoError(t, err)\n}\n[exit code 0]"
+    },
+    {
+      "id": "resp_bGl0ZWxsbTpjdXN0b21fbGxtX3Byb3ZpZGVyOm9wZW5haTttb2RlbF9pZDpOb25lO3Jlc3BvbnNlX2lkOnJlc3BfMDYwOWMyZDBiMGExZjQ4YTAwNjk4ZDk2MDgwYzdjODE5Mzk5N2RlNGY5MGI3NTliYmU=",
+      "created_at": 1770886664,
+      "error": null,
+      "incomplete_details": null,
+      "instructions": null,
+      "metadata": {},
+      "model": "gpt-5.2-2025-12-11",
+      "object": "response",
+      "output": [
+        {
+          "id": "rs_0609c2d0b0a1f48a00698d96090b9881939e726393575bab86",
+          "summary": [],
+          "type": "reasoning",
+          "content": null,
+          "encrypted_content": null,
+          "status": null
+        },
+        {
+          "arguments": "{\"command\":\"cd /testbed && apply_patch<<'PATCH'\\n*** Begin Patch\\n*** Update File: binding/multipart_form_mapping.go\\n@@\\n import (\\n \\t\\\"errors\\\"\\n \\t\\\"mime/multipart\\\"\\n \\t\\\"net/http\\\"\\n \\t\\\"reflect\\\"\\n )\\n@@\\n \\t// ErrMultiFileHeaderLenInvalid array for []*multipart.FileHeader len invalid\\n \\tErrMultiFileHeaderLenInvalid = errors.New(\\\"unsupported len of array for []*multipart.FileHeader\\\")\\n+\\n+\\tmultipartFileHeaderType = reflect.TypeOf(multipart.FileHeader{})\\n )\\n@@\\n func (r *multipartRequest) TrySet(value reflect.Value, field reflect.StructField, key string, opt setOptions) (bool, error) {\\n-\\tif files := r.MultipartForm.File[key]; len(files) != 0 {\\n-\\t\\treturn setByMultipartFormFile(value, field, files)\\n-\\t}\\n-\\n-\\treturn setByForm(value, field, r.MultipartForm.Value, key, opt)\\n+\\t// multipart.FileHeader is a special case.\\n+\\t//\\n+\\t// When browsers send a multipart field for a file input without selecting a file,\\n+\\t// the part can be represented with filename=\\\"\\\". In this case net/http may expose\\n+\\t// it as a regular form value (MultipartForm.Value) rather than MultipartForm.File.\\n+\\t//\\n+\\t// Treating such an empty value as JSON (the default behavior for struct fields)\\n+\\t// results in an error like: \\\"unexpected end of JSON input\\\".\\n+\\tif isMultipartFileHeaderValue(value) {\\n+\\t\\tfiles := filterEmptyMultipartFiles(r.MultipartForm.File[key])\\n+\\t\\tif len(files) == 0 {\\n+\\t\\t\\treturn false, nil\\n+\\t\\t}\\n+\\t\\treturn setByMultipartFormFile(value, field, files)\\n+\\t}\\n+\\n+\\tif files := r.MultipartForm.File[key]; len(files) != 0 {\\n+\\t\\treturn setByMultipartFormFile(value, field, files)\\n+\\t}\\n+\\n+\\treturn setByForm(value, field, r.MultipartForm.Value, key, opt)\\n }\\n+\\n+func isMultipartFileHeaderValue(value reflect.Value) bool {\\n+\\tt := value.Type()\\n+\\tfor t.Kind() == reflect.Ptr {\\n+\\t\\tt = t.Elem()\\n+\\t}\\n+\\n+\\tif t == multipartFileHeaderType {\\n+\\t\\treturn true\\n+\\t}\\n+\\n+\\tswitch t.Kind() {\\n+\\tcase reflect.Slice, reflect.Array:\\n+\\t\\tet := t.Elem()\\n+\\t\\tfor et.Kind() == reflect.Ptr {\\n+\\t\\t\\tet = et.Elem()\\n+\\t\\t}\\n+\\t\\treturn et == multipartFileHeaderType\\n+\\tdefault:\\n+\\t\\treturn false\\n+\\t}\\n+}\\n+\\n+func filterEmptyMultipartFiles(files []*multipart.FileHeader) []*multipart.FileHeader {\\n+\\tif len(files) == 0 {\\n+\\t\\treturn files\\n+\\t}\\n+\\n+\\tn := 0\\n+\\tfor i := range files {\\n+\\t\\tfh := files[i]\\n+\\t\\tif fh == nil || fh.Filename == \\\"\\\" {\\n+\\t\\t\\tcontinue\\n+\\t\\t}\\n+\\t\\tfiles[n] = fh\\n+\\t\\tn++\\n+\\t}\\n+\\treturn files[:n]\\n+}\\n*** End Patch\\nPATCH\"}",
+          "call_id": "call_SLg01LykEkbigBu4II0BIWh4",
+          "name": "bash",
+          "type": "function_call",
+          "id": "fc_0609c2d0b0a1f48a00698d962784d4819386d262397508dd33",
+          "status": "completed"
+        }
+      ],
+      "parallel_tool_calls": true,
+      "temperature": 1.0,
+      "tool_choice": "auto",
+      "tools": [
+        {
+          "name": "bash",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "description": "The bash command to execute"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "strict": true,
+          "type": "function",
+          "description": "Execute a bash command"
+        }
+      ],
+      "top_p": 0.98,
+      "max_output_tokens": null,
+      "previous_response_id": null,
+      "reasoning": {
+        "effort": "high",
+        "summary": null
+      },
+      "status": "completed",
+      "text": {
+        "format": {
+          "type": "text"
+        },
+        "verbosity": "medium"
+      },
+      "truncation": "disabled",
+      "usage": {
+        "input_tokens": 13449,
+        "input_tokens_details": {
+          "audio_tokens": null,
+          "cached_tokens": 12288,
+          "text_tokens": null
+        },
+        "output_tokens": 2631,
+        "output_tokens_details": {
+          "reasoning_tokens": 1834,
+          "text_tokens": null
+        },
+        "total_tokens": 16080,
+        "cost": null
+      },
+      "user": null,
+      "store": true,
+      "background": false,
+      "billing": {
+        "payer": "developer"
+      },
+      "completed_at": 1770886704,
+      "frequency_penalty": 0.0,
+      "max_tool_calls": null,
+      "presence_penalty": 0.0,
+      "prompt_cache_key": null,
+      "prompt_cache_retention": null,
+      "safety_identifier": null,
+      "service_tier": "default",
+      "top_logprobs": 0,
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && apply_patch<<'PATCH'\n*** Begin Patch\n*** Update File: binding/multipart_form_mapping.go\n@@\n import (\n \t\"errors\"\n \t\"mime/multipart\"\n \t\"net/http\"\n \t\"reflect\"\n )\n@@\n \t// ErrMultiFileHeaderLenInvalid array for []*multipart.FileHeader len invalid\n \tErrMultiFileHeaderLenInvalid = errors.New(\"unsupported len of array for []*multipart.FileHeader\")\n+\n+\tmultipartFileHeaderType = reflect.TypeOf(multipart.FileHeader{})\n )\n@@\n func (r *multipartRequest) TrySet(value reflect.Value, field reflect.StructField, key string, opt setOptions) (bool, error) {\n-\tif files := r.MultipartForm.File[key]; len(files) != 0 {\n-\t\treturn setByMultipartFormFile(value, field, files)\n-\t}\n-\n-\treturn setByForm(value, field, r.MultipartForm.Value, key, opt)\n+\t// multipart.FileHeader is a special case.\n+\t//\n+\t// When browsers send a multipart field for a file input without selecting a file,\n+\t// the part can be represented with filename=\"\". In this case net/http may expose\n+\t// it as a regular form value (MultipartForm.Value) rather than MultipartForm.File.\n+\t//\n+\t// Treating such an empty value as JSON (the default behavior for struct fields)\n+\t// results in an error like: \"unexpected end of JSON input\".\n+\tif isMultipartFileHeaderValue(value) {\n+\t\tfiles := filterEmptyMultipartFiles(r.MultipartForm.File[key])\n+\t\tif len(files) == 0 {\n+\t\t\treturn false, nil\n+\t\t}\n+\t\treturn setByMultipartFormFile(value, field, files)\n+\t}\n+\n+\tif files := r.MultipartForm.File[key]; len(files) != 0 {\n+\t\treturn setByMultipartFormFile(value, field, files)\n+\t}\n+\n+\treturn setByForm(value, field, r.MultipartForm.Value, key, opt)\n }\n+\n+func isMultipartFileHeaderValue(value reflect.Value) bool {\n+\tt := value.Type()\n+\tfor t.Kind() == reflect.Ptr {\n+\t\tt = t.Elem()\n+\t}\n+\n+\tif t == multipartFileHeaderType {\n+\t\treturn true\n+\t}\n+\n+\tswitch t.Kind() {\n+\tcase reflect.Slice, reflect.Array:\n+\t\tet := t.Elem()\n+\t\tfor et.Kind() == reflect.Ptr {\n+\t\t\tet = et.Elem()\n+\t\t}\n+\t\treturn et == multipartFileHeaderType\n+\tdefault:\n+\t\treturn false\n+\t}\n+}\n+\n+func filterEmptyMultipartFiles(files []*multipart.FileHeader) []*multipart.FileHeader {\n+\tif len(files) == 0 {\n+\t\treturn files\n+\t}\n+\n+\tn := 0\n+\tfor i := range files {\n+\t\tfh := files[i]\n+\t\tif fh == nil || fh.Filename == \"\" {\n+\t\t\tcontinue\n+\t\t}\n+\t\tfiles[n] = fh\n+\t\tn++\n+\t}\n+\treturn files[:n]\n+}\n*** End Patch\nPATCH",
+            "tool_call_id": "call_SLg01LykEkbigBu4II0BIWh4"
+          }
+        ],
+        "cost": 0.04101615,
+        "timestamp": 1770886704.552489
+      }
+    },
+    {
+      "extra": {
+        "raw_output": "bash: line 1: apply_patch: command not found\n",
+        "returncode": 127,
+        "timestamp": 1770886704.606091,
+        "exception_info": ""
+      },
+      "type": "function_call_output",
+      "call_id": "call_SLg01LykEkbigBu4II0BIWh4",
+      "output": "bash: line 1: apply_patch: command not found\n[exit code 127]"
+    },
+    {
+      "id": "resp_bGl0ZWxsbTpjdXN0b21fbGxtX3Byb3ZpZGVyOm9wZW5haTttb2RlbF9pZDpOb25lO3Jlc3BvbnNlX2lkOnJlc3BfMDYwOWMyZDBiMGExZjQ4YTAwNjk4ZDk2MzBhZWE0ODE5M2EyNTkyMDNhNTc4NzA2YmM=",
+      "created_at": 1770886704,
+      "error": null,
+      "incomplete_details": null,
+      "instructions": null,
+      "metadata": {},
+      "model": "gpt-5.2-2025-12-11",
+      "object": "response",
+      "output": [
+        {
+          "id": "rs_0609c2d0b0a1f48a00698d963116f48193908cb2e1502ac100",
+          "summary": [],
+          "type": "reasoning",
+          "content": null,
+          "encrypted_content": null,
+          "status": null
+        },
+        {
+          "arguments": "{\"command\":\"cd /testbed && cat binding/multipart_form_mapping.go\"}",
+          "call_id": "call_JlTH9SmeqoJXuI3Z4k8GBGKh",
+          "name": "bash",
+          "type": "function_call",
+          "id": "fc_0609c2d0b0a1f48a00698d9634487c8193ae436e3cc369896a",
+          "status": "completed"
+        }
+      ],
+      "parallel_tool_calls": true,
+      "temperature": 1.0,
+      "tool_choice": "auto",
+      "tools": [
+        {
+          "name": "bash",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "description": "The bash command to execute"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "strict": true,
+          "type": "function",
+          "description": "Execute a bash command"
+        }
+      ],
+      "top_p": 0.98,
+      "max_output_tokens": null,
+      "previous_response_id": null,
+      "reasoning": {
+        "effort": "high",
+        "summary": null
+      },
+      "status": "completed",
+      "text": {
+        "format": {
+          "type": "text"
+        },
+        "verbosity": "medium"
+      },
+      "truncation": "disabled",
+      "usage": {
+        "input_tokens": 16110,
+        "input_tokens_details": {
+          "audio_tokens": null,
+          "cached_tokens": 15872,
+          "text_tokens": null
+        },
+        "output_tokens": 180,
+        "output_tokens_details": {
+          "reasoning_tokens": 149,
+          "text_tokens": null
+        },
+        "total_tokens": 16290,
+        "cost": null
+      },
+      "user": null,
+      "store": true,
+      "background": false,
+      "billing": {
+        "payer": "developer"
+      },
+      "completed_at": 1770886708,
+      "frequency_penalty": 0.0,
+      "max_tool_calls": null,
+      "presence_penalty": 0.0,
+      "prompt_cache_key": null,
+      "prompt_cache_retention": null,
+      "safety_identifier": null,
+      "service_tier": "default",
+      "top_logprobs": 0,
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && cat binding/multipart_form_mapping.go",
+            "tool_call_id": "call_JlTH9SmeqoJXuI3Z4k8GBGKh"
+          }
+        ],
+        "cost": 0.0057141,
+        "timestamp": 1770886708.8807933
+      }
+    },
+    {
+      "extra": {
+        "raw_output": "// Copyright 2019 Gin Core Team. All rights reserved.\n// Use of this source code is governed by a MIT style\n// license that can be found in the LICENSE file.\n\npackage binding\n\nimport (\n\t\"errors\"\n\t\"mime/multipart\"\n\t\"net/http\"\n\t\"reflect\"\n)\n\ntype multipartRequest http.Request\n\nvar _ setter = (*multipartRequest)(nil)\n\nvar (\n\t// ErrMultiFileHeader multipart.FileHeader invalid\n\tErrMultiFileHeader = errors.New(\"unsupported field type for multipart.FileHeader\")\n\n\t// ErrMultiFileHeaderLenInvalid array for []*multipart.FileHeader len invalid\n\tErrMultiFileHeaderLenInvalid = errors.New(\"unsupported len of array for []*multipart.FileHeader\")\n)\n\n// TrySet tries to set a value by the multipart request with the binding a form file\nfunc (r *multipartRequest) TrySet(value reflect.Value, field reflect.StructField, key string, opt setOptions) (bool, error) {\n\tif files := r.MultipartForm.File[key]; len(files) != 0 {\n\t\treturn setByMultipartFormFile(value, field, files)\n\t}\n\n\treturn setByForm(value, field, r.MultipartForm.Value, key, opt)\n}\n\nfunc setByMultipartFormFile(value reflect.Value, field reflect.StructField, files []*multipart.FileHeader) (isSet bool, err error) {\n\tswitch value.Kind() {\n\tcase reflect.Ptr:\n\t\tswitch value.Interface().(type) {\n\t\tcase *multipart.FileHeader:\n\t\t\tvalue.Set(reflect.ValueOf(files[0]))\n\t\t\treturn true, nil\n\t\t}\n\tcase reflect.Struct:\n\t\tswitch value.Interface().(type) {\n\t\tcase multipart.FileHeader:\n\t\t\tvalue.Set(reflect.ValueOf(*files[0]))\n\t\t\treturn true, nil\n\t\t}\n\tcase reflect.Slice:\n\t\tslice := reflect.MakeSlice(value.Type(), len(files), len(files))\n\t\tisSet, err = setArrayOfMultipartFormFiles(slice, field, files)\n\t\tif err != nil || !isSet {\n\t\t\treturn isSet, err\n\t\t}\n\t\tvalue.Set(slice)\n\t\treturn true, nil\n\tcase reflect.Array:\n\t\treturn setArrayOfMultipartFormFiles(value, field, files)\n\t}\n\treturn false, ErrMultiFileHeader\n}\n\nfunc setArrayOfMultipartFormFiles(value reflect.Value, field reflect.StructField, files []*multipart.FileHeader) (isSet bool, err error) {\n\tif value.Len() != len(files) {\n\t\treturn false, ErrMultiFileHeaderLenInvalid\n\t}\n\tfor i := range files {\n\t\tset, err := setByMultipartFormFile(value.Index(i), field, files[i:i+1])\n\t\tif err != nil || !set {\n\t\t\treturn set, err\n\t\t}\n\t}\n\treturn true, nil\n}\n",
+        "returncode": 0,
+        "timestamp": 1770886708.9340842,
+        "exception_info": ""
+      },
+      "type": "function_call_output",
+      "call_id": "call_JlTH9SmeqoJXuI3Z4k8GBGKh",
+      "output": "// Copyright 2019 Gin Core Team. All rights reserved.\n// Use of this source code is governed by a MIT style\n// license that can be found in the LICENSE file.\n\npackage binding\n\nimport (\n\t\"errors\"\n\t\"mime/multipart\"\n\t\"net/http\"\n\t\"reflect\"\n)\n\ntype multipartRequest http.Request\n\nvar _ setter = (*multipartRequest)(nil)\n\nvar (\n\t// ErrMultiFileHeader multipart.FileHeader invalid\n\tErrMultiFileHeader = errors.New(\"unsupported field type for multipart.FileHeader\")\n\n\t// ErrMultiFileHeaderLenInvalid array for []*multipart.FileHeader len invalid\n\tErrMultiFileHeaderLenInvalid = errors.New(\"unsupported len of array for []*multipart.FileHeader\")\n)\n\n// TrySet tries to set a value by the multipart request with the binding a form file\nfunc (r *multipartRequest) TrySet(value reflect.Value, field reflect.StructField, key string, opt setOptions) (bool, error) {\n\tif files := r.MultipartForm.File[key]; len(files) != 0 {\n\t\treturn setByMultipartFormFile(value, field, files)\n\t}\n\n\treturn setByForm(value, field, r.MultipartForm.Value, key, opt)\n}\n\nfunc setByMultipartFormFile(value reflect.Value, field reflect.StructField, files []*multipart.FileHeader) (isSet bool, err error) {\n\tswitch value.Kind() {\n\tcase reflect.Ptr:\n\t\tswitch value.Interface().(type) {\n\t\tcase *multipart.FileHeader:\n\t\t\tvalue.Set(reflect.ValueOf(files[0]))\n\t\t\treturn true, nil\n\t\t}\n\tcase reflect.Struct:\n\t\tswitch value.Interface().(type) {\n\t\tcase multipart.FileHeader:\n\t\t\tvalue.Set(reflect.ValueOf(*files[0]))\n\t\t\treturn true, nil\n\t\t}\n\tcase reflect.Slice:\n\t\tslice := reflect.MakeSlice(value.Type(), len(files), len(files))\n\t\tisSet, err = setArrayOfMultipartFormFiles(slice, field, files)\n\t\tif err != nil || !isSet {\n\t\t\treturn isSet, err\n\t\t}\n\t\tvalue.Set(slice)\n\t\treturn true, nil\n\tcase reflect.Array:\n\t\treturn setArrayOfMultipartFormFiles(value, field, files)\n\t}\n\treturn false, ErrMultiFileHeader\n}\n\nfunc setArrayOfMultipartFormFiles(value reflect.Value, field reflect.StructField, files []*multipart.FileHeader) (isSet bool, err error) {\n\tif value.Len() != len(files) {\n\t\treturn false, ErrMultiFileHeaderLenInvalid\n\t}\n\tfor i := range files {\n\t\tset, err := setByMultipartFormFile(value.Index(i), field, files[i:i+1])\n\t\tif err != nil || !set {\n\t\t\treturn set, err\n\t\t}\n\t}\n\treturn true, nil\n}\n[exit code 0]"
+    },
+    {
+      "id": "resp_bGl0ZWxsbTpjdXN0b21fbGxtX3Byb3ZpZGVyOm9wZW5haTttb2RlbF9pZDpOb25lO3Jlc3BvbnNlX2lkOnJlc3BfMDYwOWMyZDBiMGExZjQ4YTAwNjk4ZDk2MzUwMjQ0ODE5MzgxYzE2NzNiZDQ3MGZmOGY=",
+      "created_at": 1770886709,
+      "error": null,
+      "incomplete_details": null,
+      "instructions": null,
+      "metadata": {},
+      "model": "gpt-5.2-2025-12-11",
+      "object": "response",
+      "output": [
+        {
+          "id": "rs_0609c2d0b0a1f48a00698d96359ad4819381d7c0171cd7db13",
+          "summary": [],
+          "type": "reasoning",
+          "content": null,
+          "encrypted_content": null,
+          "status": null
+        },
+        {
+          "arguments": "{\"command\":\"cd /testbed && cat > binding/multipart_form_mapping.go <<'EOF'\\n// Copyright 2019 Gin Core Team. All rights reserved.\\n// Use of this source code is governed by a MIT style\\n// license that can be found in the LICENSE file.\\n\\npackage binding\\n\\nimport (\\n\\t\\\"errors\\\"\\n\\t\\\"mime/multipart\\\"\\n\\t\\\"net/http\\\"\\n\\t\\\"reflect\\\"\\n)\\n\\ntype multipartRequest http.Request\\n\\nvar _ setter = (*multipartRequest)(nil)\\n\\nvar (\\n\\t// ErrMultiFileHeader multipart.FileHeader invalid\\n\\tErrMultiFileHeader = errors.New(\\\"unsupported field type for multipart.FileHeader\\\")\\n\\n\\t// ErrMultiFileHeaderLenInvalid array for []*multipart.FileHeader len invalid\\n\\tErrMultiFileHeaderLenInvalid = errors.New(\\\"unsupported len of array for []*multipart.FileHeader\\\")\\n\\n\\tmultipartFileHeaderType = reflect.TypeOf(multipart.FileHeader{})\\n)\\n\\n// TrySet tries to set a value by the multipart request with the binding a form file\\nfunc (r *multipartRequest) TrySet(value reflect.Value, field reflect.StructField, key string, opt setOptions) (bool, error) {\\n\\t// multipart.FileHeader is a special case.\\n\\t//\\n\\t// When browsers send a multipart field for a file input without selecting a file,\\n\\t// the part can be represented with filename=\\\"\\\". In this case net/http may expose\\n\\t// it as a regular form value (MultipartForm.Value) rather than MultipartForm.File.\\n\\t//\\n\\t// Treating such an empty value as JSON (the default behavior for struct fields)\\n\\t// results in an error like: \\\"unexpected end of JSON input\\\".\\n\\tif isMultipartFileHeaderValue(value) {\\n\\t\\tfiles := filterEmptyMultipartFiles(r.MultipartForm.File[key])\\n\\t\\tif len(files) == 0 {\\n\\t\\t\\treturn false, nil\\n\\t\\t}\\n\\t\\treturn setByMultipartFormFile(value, field, files)\\n\\t}\\n\\n\\tif files := r.MultipartForm.File[key]; len(files) != 0 {\\n\\t\\treturn setByMultipartFormFile(value, field, files)\\n\\t}\\n\\n\\treturn setByForm(value, field, r.MultipartForm.Value, key, opt)\\n}\\n\\nfunc isMultipartFileHeaderValue(value reflect.Value) bool {\\n\\tt := value.Type()\\n\\tfor t.Kind() == reflect.Ptr {\\n\\t\\tt = t.Elem()\\n\\t}\\n\\n\\tif t == multipartFileHeaderType {\\n\\t\\treturn true\\n\\t}\\n\\n\\tswitch t.Kind() {\\n\\tcase reflect.Slice, reflect.Array:\\n\\t\\tet := t.Elem()\\n\\t\\tfor et.Kind() == reflect.Ptr {\\n\\t\\t\\tet = et.Elem()\\n\\t\\t}\\n\\t\\treturn et == multipartFileHeaderType\\n\\tdefault:\\n\\t\\treturn false\\n\\t}\\n}\\n\\nfunc filterEmptyMultipartFiles(files []*multipart.FileHeader) []*multipart.FileHeader {\\n\\tif len(files) == 0 {\\n\\t\\treturn files\\n\\t}\\n\\n\\tn := 0\\n\\tfor i := range files {\\n\\t\\tfh := files[i]\\n\\t\\tif fh == nil || fh.Filename == \\\"\\\" {\\n\\t\\t\\tcontinue\\n\\t\\t}\\n\\t\\tfiles[n] = fh\\n\\t\\tn++\\n\\t}\\n\\treturn files[:n]\\n}\\n\\nfunc setByMultipartFormFile(value reflect.Value, field reflect.StructField, files []*multipart.FileHeader) (isSet bool, err error) {\\n\\tswitch value.Kind() {\\n\\tcase reflect.Ptr:\\n\\t\\tswitch value.Interface().(type) {\\n\\t\\tcase *multipart.FileHeader:\\n\\t\\t\\tvalue.Set(reflect.ValueOf(files[0]))\\n\\t\\t\\treturn true, nil\\n\\t\\t}\\n\\tcase reflect.Struct:\\n\\t\\tswitch value.Interface().(type) {\\n\\t\\tcase multipart.FileHeader:\\n\\t\\t\\tvalue.Set(reflect.ValueOf(*files[0]))\\n\\t\\t\\treturn true, nil\\n\\t\\t}\\n\\tcase reflect.Slice:\\n\\t\\tslice := reflect.MakeSlice(value.Type(), len(files), len(files))\\n\\t\\tisSet, err = setArrayOfMultipartFormFiles(slice, field, files)\\n\\t\\tif err != nil || !isSet {\\n\\t\\t\\treturn isSet, err\\n\\t\\t}\\n\\t\\tvalue.Set(slice)\\n\\t\\treturn true, nil\\n\\tcase reflect.Array:\\n\\t\\treturn setArrayOfMultipartFormFiles(value, field, files)\\n\\t}\\n\\treturn false, ErrMultiFileHeader\\n}\\n\\nfunc setArrayOfMultipartFormFiles(value reflect.Value, field reflect.StructField, files []*multipart.FileHeader) (isSet bool, err error) {\\n\\tif value.Len() != len(files) {\\n\\t\\treturn false, ErrMultiFileHeaderLenInvalid\\n\\t}\\n\\tfor i := range files {\\n\\t\\tset, err := setByMultipartFormFile(value.Index(i), field, files[i:i+1])\\n\\t\\tif err != nil || !set {\\n\\t\\t\\treturn set, err\\n\\t\\t}\\n\\t}\\n\\treturn true, nil\\n}\\nEOF\\n\\ngofmt -w binding/multipart_form_mapping.go\"}",
+          "call_id": "call_0KBbtP7EPAa3a0to1LqxP7M5",
+          "name": "bash",
+          "type": "function_call",
+          "id": "fc_0609c2d0b0a1f48a00698d9644d26c8193960391d92d0e9c0d",
+          "status": "completed"
+        }
+      ],
+      "parallel_tool_calls": true,
+      "temperature": 1.0,
+      "tool_choice": "auto",
+      "tools": [
+        {
+          "name": "bash",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "description": "The bash command to execute"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "strict": true,
+          "type": "function",
+          "description": "Execute a bash command"
+        }
+      ],
+      "top_p": 0.98,
+      "max_output_tokens": null,
+      "previous_response_id": null,
+      "reasoning": {
+        "effort": "high",
+        "summary": null
+      },
+      "status": "completed",
+      "text": {
+        "format": {
+          "type": "text"
+        },
+        "verbosity": "medium"
+      },
+      "truncation": "disabled",
+      "usage": {
+        "input_tokens": 16869,
+        "input_tokens_details": {
+          "audio_tokens": null,
+          "cached_tokens": 16128,
+          "text_tokens": null
+        },
+        "output_tokens": 2053,
+        "output_tokens_details": {
+          "reasoning_tokens": 878,
+          "text_tokens": null
+        },
+        "total_tokens": 18922,
+        "cost": null
+      },
+      "user": null,
+      "store": true,
+      "background": false,
+      "billing": {
+        "payer": "developer"
+      },
+      "completed_at": 1770886737,
+      "frequency_penalty": 0.0,
+      "max_tool_calls": null,
+      "presence_penalty": 0.0,
+      "prompt_cache_key": null,
+      "prompt_cache_retention": null,
+      "safety_identifier": null,
+      "service_tier": "default",
+      "top_logprobs": 0,
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && cat > binding/multipart_form_mapping.go <<'EOF'\n// Copyright 2019 Gin Core Team. All rights reserved.\n// Use of this source code is governed by a MIT style\n// license that can be found in the LICENSE file.\n\npackage binding\n\nimport (\n\t\"errors\"\n\t\"mime/multipart\"\n\t\"net/http\"\n\t\"reflect\"\n)\n\ntype multipartRequest http.Request\n\nvar _ setter = (*multipartRequest)(nil)\n\nvar (\n\t// ErrMultiFileHeader multipart.FileHeader invalid\n\tErrMultiFileHeader = errors.New(\"unsupported field type for multipart.FileHeader\")\n\n\t// ErrMultiFileHeaderLenInvalid array for []*multipart.FileHeader len invalid\n\tErrMultiFileHeaderLenInvalid = errors.New(\"unsupported len of array for []*multipart.FileHeader\")\n\n\tmultipartFileHeaderType = reflect.TypeOf(multipart.FileHeader{})\n)\n\n// TrySet tries to set a value by the multipart request with the binding a form file\nfunc (r *multipartRequest) TrySet(value reflect.Value, field reflect.StructField, key string, opt setOptions) (bool, error) {\n\t// multipart.FileHeader is a special case.\n\t//\n\t// When browsers send a multipart field for a file input without selecting a file,\n\t// the part can be represented with filename=\"\". In this case net/http may expose\n\t// it as a regular form value (MultipartForm.Value) rather than MultipartForm.File.\n\t//\n\t// Treating such an empty value as JSON (the default behavior for struct fields)\n\t// results in an error like: \"unexpected end of JSON input\".\n\tif isMultipartFileHeaderValue(value) {\n\t\tfiles := filterEmptyMultipartFiles(r.MultipartForm.File[key])\n\t\tif len(files) == 0 {\n\t\t\treturn false, nil\n\t\t}\n\t\treturn setByMultipartFormFile(value, field, files)\n\t}\n\n\tif files := r.MultipartForm.File[key]; len(files) != 0 {\n\t\treturn setByMultipartFormFile(value, field, files)\n\t}\n\n\treturn setByForm(value, field, r.MultipartForm.Value, key, opt)\n}\n\nfunc isMultipartFileHeaderValue(value reflect.Value) bool {\n\tt := value.Type()\n\tfor t.Kind() == reflect.Ptr {\n\t\tt = t.Elem()\n\t}\n\n\tif t == multipartFileHeaderType {\n\t\treturn true\n\t}\n\n\tswitch t.Kind() {\n\tcase reflect.Slice, reflect.Array:\n\t\tet := t.Elem()\n\t\tfor et.Kind() == reflect.Ptr {\n\t\t\tet = et.Elem()\n\t\t}\n\t\treturn et == multipartFileHeaderType\n\tdefault:\n\t\treturn false\n\t}\n}\n\nfunc filterEmptyMultipartFiles(files []*multipart.FileHeader) []*multipart.FileHeader {\n\tif len(files) == 0 {\n\t\treturn files\n\t}\n\n\tn := 0\n\tfor i := range files {\n\t\tfh := files[i]\n\t\tif fh == nil || fh.Filename == \"\" {\n\t\t\tcontinue\n\t\t}\n\t\tfiles[n] = fh\n\t\tn++\n\t}\n\treturn files[:n]\n}\n\nfunc setByMultipartFormFile(value reflect.Value, field reflect.StructField, files []*multipart.FileHeader) (isSet bool, err error) {\n\tswitch value.Kind() {\n\tcase reflect.Ptr:\n\t\tswitch value.Interface().(type) {\n\t\tcase *multipart.FileHeader:\n\t\t\tvalue.Set(reflect.ValueOf(files[0]))\n\t\t\treturn true, nil\n\t\t}\n\tcase reflect.Struct:\n\t\tswitch value.Interface().(type) {\n\t\tcase multipart.FileHeader:\n\t\t\tvalue.Set(reflect.ValueOf(*files[0]))\n\t\t\treturn true, nil\n\t\t}\n\tcase reflect.Slice:\n\t\tslice := reflect.MakeSlice(value.Type(), len(files), len(files))\n\t\tisSet, err = setArrayOfMultipartFormFiles(slice, field, files)\n\t\tif err != nil || !isSet {\n\t\t\treturn isSet, err\n\t\t}\n\t\tvalue.Set(slice)\n\t\treturn true, nil\n\tcase reflect.Array:\n\t\treturn setArrayOfMultipartFormFiles(value, field, files)\n\t}\n\treturn false, ErrMultiFileHeader\n}\n\nfunc setArrayOfMultipartFormFiles(value reflect.Value, field reflect.StructField, files []*multipart.FileHeader) (isSet bool, err error) {\n\tif value.Len() != len(files) {\n\t\treturn false, ErrMultiFileHeaderLenInvalid\n\t}\n\tfor i := range files {\n\t\tset, err := setByMultipartFormFile(value.Index(i), field, files[i:i+1])\n\t\tif err != nil || !set {\n\t\t\treturn set, err\n\t\t}\n\t}\n\treturn true, nil\n}\nEOF\n\ngofmt -w binding/multipart_form_mapping.go",
+            "tool_call_id": "call_0KBbtP7EPAa3a0to1LqxP7M5"
+          }
+        ],
+        "cost": 0.03286115,
+        "timestamp": 1770886737.8181922
+      }
+    },
+    {
+      "extra": {
+        "raw_output": "",
+        "returncode": 0,
+        "timestamp": 1770886737.9006577,
+        "exception_info": ""
+      },
+      "type": "function_call_output",
+      "call_id": "call_0KBbtP7EPAa3a0to1LqxP7M5",
+      "output": "[exit code 0]"
+    },
+    {
+      "id": "resp_bGl0ZWxsbTpjdXN0b21fbGxtX3Byb3ZpZGVyOm9wZW5haTttb2RlbF9pZDpOb25lO3Jlc3BvbnNlX2lkOnJlc3BfMDYwOWMyZDBiMGExZjQ4YTAwNjk4ZDk2NTFmYTQ4ODE5MzlhOWFlODg1Y2RmMzBlNjI=",
+      "created_at": 1770886738,
+      "error": null,
+      "incomplete_details": null,
+      "instructions": null,
+      "metadata": {},
+      "model": "gpt-5.2-2025-12-11",
+      "object": "response",
+      "output": [
+        {
+          "id": "rs_0609c2d0b0a1f48a00698d9652c3488193b7090886ba0ba901",
+          "summary": [],
+          "type": "reasoning",
+          "content": null,
+          "encrypted_content": null,
+          "status": null
+        },
+        {
+          "arguments": "{\"command\":\"cd /testbed && go run /tmp/repro.go\"}",
+          "call_id": "call_AgtndLH9UotVBu5dFXKfKGuF",
+          "name": "bash",
+          "type": "function_call",
+          "id": "fc_0609c2d0b0a1f48a00698d9652f624819386d7a3e0ef815f0d",
+          "status": "completed"
+        }
+      ],
+      "parallel_tool_calls": true,
+      "temperature": 1.0,
+      "tool_choice": "auto",
+      "tools": [
+        {
+          "name": "bash",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "description": "The bash command to execute"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "strict": true,
+          "type": "function",
+          "description": "Execute a bash command"
+        }
+      ],
+      "top_p": 0.98,
+      "max_output_tokens": null,
+      "previous_response_id": null,
+      "reasoning": {
+        "effort": "high",
+        "summary": null
+      },
+      "status": "completed",
+      "text": {
+        "format": {
+          "type": "text"
+        },
+        "verbosity": "medium"
+      },
+      "truncation": "disabled",
+      "usage": {
+        "input_tokens": 18939,
+        "input_tokens_details": {
+          "audio_tokens": null,
+          "cached_tokens": 0,
+          "text_tokens": null
+        },
+        "output_tokens": 41,
+        "output_tokens_details": {
+          "reasoning_tokens": 10,
+          "text_tokens": null
+        },
+        "total_tokens": 18980,
+        "cost": null
+      },
+      "user": null,
+      "store": true,
+      "background": false,
+      "billing": {
+        "payer": "developer"
+      },
+      "completed_at": 1770886739,
+      "frequency_penalty": 0.0,
+      "max_tool_calls": null,
+      "presence_penalty": 0.0,
+      "prompt_cache_key": null,
+      "prompt_cache_retention": null,
+      "safety_identifier": null,
+      "service_tier": "default",
+      "top_logprobs": 0,
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && go run /tmp/repro.go",
+            "tool_call_id": "call_AgtndLH9UotVBu5dFXKfKGuF"
+          }
+        ],
+        "cost": 0.03371725,
+        "timestamp": 1770886739.6204393
+      }
+    },
+    {
+      "extra": {
+        "raw_output": "err=<nil>\nfile is nil\nstatus=200 body=\"\"\n",
+        "returncode": 0,
+        "timestamp": 1770886740.154497,
+        "exception_info": ""
+      },
+      "type": "function_call_output",
+      "call_id": "call_AgtndLH9UotVBu5dFXKfKGuF",
+      "output": "err=<nil>\nfile is nil\nstatus=200 body=\"\"\n[exit code 0]"
+    },
+    {
+      "id": "resp_bGl0ZWxsbTpjdXN0b21fbGxtX3Byb3ZpZGVyOm9wZW5haTttb2RlbF9pZDpOb25lO3Jlc3BvbnNlX2lkOnJlc3BfMDYwOWMyZDBiMGExZjQ4YTAwNjk4ZDk2NTQzYzRjODE5M2E5MjQ1NDk4NGNlMDQyMDI=",
+      "created_at": 1770886740,
+      "error": null,
+      "incomplete_details": null,
+      "instructions": null,
+      "metadata": {},
+      "model": "gpt-5.2-2025-12-11",
+      "object": "response",
+      "output": [
+        {
+          "id": "rs_0609c2d0b0a1f48a00698d9654ac3c8193849182b9e065b2a1",
+          "summary": [],
+          "type": "reasoning",
+          "content": null,
+          "encrypted_content": null,
+          "status": null
+        },
+        {
+          "arguments": "{\"command\":\"cd /testbed && go test ./... ./binding -count=1\"}",
+          "call_id": "call_VPDWPNnnELwd0BNaoRqYeIOW",
+          "name": "bash",
+          "type": "function_call",
+          "id": "fc_0609c2d0b0a1f48a00698d9655b97c81939ec0d405f635cc15",
+          "status": "completed"
+        }
+      ],
+      "parallel_tool_calls": true,
+      "temperature": 1.0,
+      "tool_choice": "auto",
+      "tools": [
+        {
+          "name": "bash",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "description": "The bash command to execute"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "strict": true,
+          "type": "function",
+          "description": "Execute a bash command"
+        }
+      ],
+      "top_p": 0.98,
+      "max_output_tokens": null,
+      "previous_response_id": null,
+      "reasoning": {
+        "effort": "high",
+        "summary": null
+      },
+      "status": "completed",
+      "text": {
+        "format": {
+          "type": "text"
+        },
+        "verbosity": "medium"
+      },
+      "truncation": "disabled",
+      "usage": {
+        "input_tokens": 19010,
+        "input_tokens_details": {
+          "audio_tokens": null,
+          "cached_tokens": 18816,
+          "text_tokens": null
+        },
+        "output_tokens": 93,
+        "output_tokens_details": {
+          "reasoning_tokens": 59,
+          "text_tokens": null
+        },
+        "total_tokens": 19103,
+        "cost": null
+      },
+      "user": null,
+      "store": true,
+      "background": false,
+      "billing": {
+        "payer": "developer"
+      },
+      "completed_at": 1770886742,
+      "frequency_penalty": 0.0,
+      "max_tool_calls": null,
+      "presence_penalty": 0.0,
+      "prompt_cache_key": null,
+      "prompt_cache_retention": null,
+      "safety_identifier": null,
+      "service_tier": "default",
+      "top_logprobs": 0,
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && go test ./... ./binding -count=1",
+            "tool_call_id": "call_VPDWPNnnELwd0BNaoRqYeIOW"
+          }
+        ],
+        "cost": 0.0049343,
+        "timestamp": 1770886742.3442993
+      }
+    },
+    {
+      "extra": {
+        "raw_output": "?   \tgithub.com/gin-gonic/gin/ginS\t[no test files]\n?   \tgithub.com/gin-gonic/gin/internal/json\t[no test files]\nok  \tgithub.com/gin-gonic/gin\t0.211s\nok  \tgithub.com/gin-gonic/gin/binding\t0.010s\nok  \tgithub.com/gin-gonic/gin/internal/bytesconv\t0.002s\nok  \tgithub.com/gin-gonic/gin/render\t0.005s\n",
+        "returncode": 0,
+        "timestamp": 1770886745.4025123,
+        "exception_info": ""
+      },
+      "type": "function_call_output",
+      "call_id": "call_VPDWPNnnELwd0BNaoRqYeIOW",
+      "output": "?   \tgithub.com/gin-gonic/gin/ginS\t[no test files]\n?   \tgithub.com/gin-gonic/gin/internal/json\t[no test files]\nok  \tgithub.com/gin-gonic/gin\t0.211s\nok  \tgithub.com/gin-gonic/gin/binding\t0.010s\nok  \tgithub.com/gin-gonic/gin/internal/bytesconv\t0.002s\nok  \tgithub.com/gin-gonic/gin/render\t0.005s\n[exit code 0]"
+    },
+    {
+      "id": "resp_bGl0ZWxsbTpjdXN0b21fbGxtX3Byb3ZpZGVyOm9wZW5haTttb2RlbF9pZDpOb25lO3Jlc3BvbnNlX2lkOnJlc3BfMDYwOWMyZDBiMGExZjQ4YTAwNjk4ZDk2NTk3YmJjODE5MzgxOTEyNTBiNmJjMWNiYmU=",
+      "created_at": 1770886745,
+      "error": null,
+      "incomplete_details": null,
+      "instructions": null,
+      "metadata": {},
+      "model": "gpt-5.2-2025-12-11",
+      "object": "response",
+      "output": [
+        {
+          "id": "rs_0609c2d0b0a1f48a00698d9659ff44819384d2b25a45e51fbe",
+          "summary": [],
+          "type": "reasoning",
+          "content": null,
+          "encrypted_content": null,
+          "status": null
+        },
+        {
+          "arguments": "{\"command\":\"cd /testbed && git status --porcelain\"}",
+          "call_id": "call_P7QHINSpyjyAf57kZlkZUOCm",
+          "name": "bash",
+          "type": "function_call",
+          "id": "fc_0609c2d0b0a1f48a00698d965d59008193a1276f327c9139eb",
+          "status": "completed"
+        }
+      ],
+      "parallel_tool_calls": true,
+      "temperature": 1.0,
+      "tool_choice": "auto",
+      "tools": [
+        {
+          "name": "bash",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "description": "The bash command to execute"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "strict": true,
+          "type": "function",
+          "description": "Execute a bash command"
+        }
+      ],
+      "top_p": 0.98,
+      "max_output_tokens": null,
+      "previous_response_id": null,
+      "reasoning": {
+        "effort": "high",
+        "summary": null
+      },
+      "status": "completed",
+      "text": {
+        "format": {
+          "type": "text"
+        },
+        "verbosity": "medium"
+      },
+      "truncation": "disabled",
+      "usage": {
+        "input_tokens": 19221,
+        "input_tokens_details": {
+          "audio_tokens": null,
+          "cached_tokens": 18944,
+          "text_tokens": null
+        },
+        "output_tokens": 235,
+        "output_tokens_details": {
+          "reasoning_tokens": 206,
+          "text_tokens": null
+        },
+        "total_tokens": 19456,
+        "cost": null
+      },
+      "user": null,
+      "store": true,
+      "background": false,
+      "billing": {
+        "payer": "developer"
+      },
+      "completed_at": 1770886749,
+      "frequency_penalty": 0.0,
+      "max_tool_calls": null,
+      "presence_penalty": 0.0,
+      "prompt_cache_key": null,
+      "prompt_cache_retention": null,
+      "safety_identifier": null,
+      "service_tier": "default",
+      "top_logprobs": 0,
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && git status --porcelain",
+            "tool_call_id": "call_P7QHINSpyjyAf57kZlkZUOCm"
+          }
+        ],
+        "cost": 0.007089949999999999,
+        "timestamp": 1770886749.9700503
+      }
+    },
+    {
+      "extra": {
+        "raw_output": " M binding/multipart_form_mapping.go\n?? binding.test\n",
+        "returncode": 0,
+        "timestamp": 1770886750.0699134,
+        "exception_info": ""
+      },
+      "type": "function_call_output",
+      "call_id": "call_P7QHINSpyjyAf57kZlkZUOCm",
+      "output": " M binding/multipart_form_mapping.go\n?? binding.test\n[exit code 0]"
+    },
+    {
+      "id": "resp_bGl0ZWxsbTpjdXN0b21fbGxtX3Byb3ZpZGVyOm9wZW5haTttb2RlbF9pZDpOb25lO3Jlc3BvbnNlX2lkOnJlc3BfMDYwOWMyZDBiMGExZjQ4YTAwNjk4ZDk2NWUyNzY0ODE5MzkxMDk4M2ZkMGJlMTA2ZGU=",
+      "created_at": 1770886750,
+      "error": null,
+      "incomplete_details": null,
+      "instructions": null,
+      "metadata": {},
+      "model": "gpt-5.2-2025-12-11",
+      "object": "response",
+      "output": [
+        {
+          "id": "rs_0609c2d0b0a1f48a00698d965ec5a08193a1b6a720a9dfe4df",
+          "summary": [],
+          "type": "reasoning",
+          "content": null,
+          "encrypted_content": null,
+          "status": null
+        },
+        {
+          "arguments": "{\"command\":\"cd /testbed && rm -f binding.test && git status --porcelain\"}",
+          "call_id": "call_2zG6TYXyCy2H3Esl7ro8dEKq",
+          "name": "bash",
+          "type": "function_call",
+          "id": "fc_0609c2d0b0a1f48a00698d966196988193a0fd8142868dec34",
+          "status": "completed"
+        }
+      ],
+      "parallel_tool_calls": true,
+      "temperature": 1.0,
+      "tool_choice": "auto",
+      "tools": [
+        {
+          "name": "bash",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "description": "The bash command to execute"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "strict": true,
+          "type": "function",
+          "description": "Execute a bash command"
+        }
+      ],
+      "top_p": 0.98,
+      "max_output_tokens": null,
+      "previous_response_id": null,
+      "reasoning": {
+        "effort": "high",
+        "summary": null
+      },
+      "status": "completed",
+      "text": {
+        "format": {
+          "type": "text"
+        },
+        "verbosity": "medium"
+      },
+      "truncation": "disabled",
+      "usage": {
+        "input_tokens": 19485,
+        "input_tokens_details": {
+          "audio_tokens": null,
+          "cached_tokens": 19328,
+          "text_tokens": null
+        },
+        "output_tokens": 197,
+        "output_tokens_details": {
+          "reasoning_tokens": 162,
+          "text_tokens": null
+        },
+        "total_tokens": 19682,
+        "cost": null
+      },
+      "user": null,
+      "store": true,
+      "background": false,
+      "billing": {
+        "payer": "developer"
+      },
+      "completed_at": 1770886753,
+      "frequency_penalty": 0.0,
+      "max_tool_calls": null,
+      "presence_penalty": 0.0,
+      "prompt_cache_key": null,
+      "prompt_cache_retention": null,
+      "safety_identifier": null,
+      "service_tier": "default",
+      "top_logprobs": 0,
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && rm -f binding.test && git status --porcelain",
+            "tool_call_id": "call_2zG6TYXyCy2H3Esl7ro8dEKq"
+          }
+        ],
+        "cost": 0.00641515,
+        "timestamp": 1770886754.265572
+      }
+    },
+    {
+      "extra": {
+        "raw_output": " M binding/multipart_form_mapping.go\n",
+        "returncode": 0,
+        "timestamp": 1770886754.3150046,
+        "exception_info": ""
+      },
+      "type": "function_call_output",
+      "call_id": "call_2zG6TYXyCy2H3Esl7ro8dEKq",
+      "output": " M binding/multipart_form_mapping.go\n[exit code 0]"
+    },
+    {
+      "id": "resp_bGl0ZWxsbTpjdXN0b21fbGxtX3Byb3ZpZGVyOm9wZW5haTttb2RlbF9pZDpOb25lO3Jlc3BvbnNlX2lkOnJlc3BfMDYwOWMyZDBiMGExZjQ4YTAwNjk4ZDk2NjI2NTY4ODE5MzkyMzA4YTEwZWVmNmYxOWY=",
+      "created_at": 1770886754,
+      "error": null,
+      "incomplete_details": null,
+      "instructions": null,
+      "metadata": {},
+      "model": "gpt-5.2-2025-12-11",
+      "object": "response",
+      "output": [
+        {
+          "id": "rs_0609c2d0b0a1f48a00698d9662fe8481939f7a5266c1c965ec",
+          "summary": [],
+          "type": "reasoning",
+          "content": null,
+          "encrypted_content": null,
+          "status": null
+        },
+        {
+          "arguments": "{\"command\":\"cd /testbed && git diff -- binding/multipart_form_mapping.go > patch.txt\"}",
+          "call_id": "call_frbpV4Dg3kja45zc46jygKWt",
+          "name": "bash",
+          "type": "function_call",
+          "id": "fc_0609c2d0b0a1f48a00698d96637b5c8193b0fda60a298f4c6a",
+          "status": "completed"
+        }
+      ],
+      "parallel_tool_calls": true,
+      "temperature": 1.0,
+      "tool_choice": "auto",
+      "tools": [
+        {
+          "name": "bash",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "description": "The bash command to execute"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "strict": true,
+          "type": "function",
+          "description": "Execute a bash command"
+        }
+      ],
+      "top_p": 0.98,
+      "max_output_tokens": null,
+      "previous_response_id": null,
+      "reasoning": {
+        "effort": "high",
+        "summary": null
+      },
+      "status": "completed",
+      "text": {
+        "format": {
+          "type": "text"
+        },
+        "verbosity": "medium"
+      },
+      "truncation": "disabled",
+      "usage": {
+        "input_tokens": 19707,
+        "input_tokens_details": {
+          "audio_tokens": null,
+          "cached_tokens": 19584,
+          "text_tokens": null
+        },
+        "output_tokens": 67,
+        "output_tokens_details": {
+          "reasoning_tokens": 31,
+          "text_tokens": null
+        },
+        "total_tokens": 19774,
+        "cost": null
+      },
+      "user": null,
+      "store": true,
+      "background": false,
+      "billing": {
+        "payer": "developer"
+      },
+      "completed_at": 1770886755,
+      "frequency_penalty": 0.0,
+      "max_tool_calls": null,
+      "presence_penalty": 0.0,
+      "prompt_cache_key": null,
+      "prompt_cache_retention": null,
+      "safety_identifier": null,
+      "service_tier": "default",
+      "top_logprobs": 0,
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && git diff -- binding/multipart_form_mapping.go > patch.txt",
+            "tool_call_id": "call_frbpV4Dg3kja45zc46jygKWt"
+          }
+        ],
+        "cost": 0.00458045,
+        "timestamp": 1770886756.266308
+      }
+    },
+    {
+      "extra": {
+        "raw_output": "",
+        "returncode": 0,
+        "timestamp": 1770886756.3351312,
+        "exception_info": ""
+      },
+      "type": "function_call_output",
+      "call_id": "call_frbpV4Dg3kja45zc46jygKWt",
+      "output": "[exit code 0]"
+    },
+    {
+      "id": "resp_bGl0ZWxsbTpjdXN0b21fbGxtX3Byb3ZpZGVyOm9wZW5haTttb2RlbF9pZDpOb25lO3Jlc3BvbnNlX2lkOnJlc3BfMDYwOWMyZDBiMGExZjQ4YTAwNjk4ZDk2NjQ2YTJjODE5M2E1ZjZlZDY1ZThmY2QwMTk=",
+      "created_at": 1770886756,
+      "error": null,
+      "incomplete_details": null,
+      "instructions": null,
+      "metadata": {},
+      "model": "gpt-5.2-2025-12-11",
+      "object": "response",
+      "output": [
+        {
+          "arguments": "{\"command\":\"cd /testbed && sed -n '1,200p' patch.txt\"}",
+          "call_id": "call_h98mFvnLHvI03tYJd7zApSoB",
+          "name": "bash",
+          "type": "function_call",
+          "id": "fc_0609c2d0b0a1f48a00698d96650f008193874441e1e8f93d71",
+          "status": "completed"
+        }
+      ],
+      "parallel_tool_calls": true,
+      "temperature": 1.0,
+      "tool_choice": "auto",
+      "tools": [
+        {
+          "name": "bash",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "description": "The bash command to execute"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "strict": true,
+          "type": "function",
+          "description": "Execute a bash command"
+        }
+      ],
+      "top_p": 0.98,
+      "max_output_tokens": null,
+      "previous_response_id": null,
+      "reasoning": {
+        "effort": "high",
+        "summary": null
+      },
+      "status": "completed",
+      "text": {
+        "format": {
+          "type": "text"
+        },
+        "verbosity": "medium"
+      },
+      "truncation": "disabled",
+      "usage": {
+        "input_tokens": 19791,
+        "input_tokens_details": {
+          "audio_tokens": null,
+          "cached_tokens": 18816,
+          "text_tokens": null
+        },
+        "output_tokens": 33,
+        "output_tokens_details": {
+          "reasoning_tokens": 0,
+          "text_tokens": null
+        },
+        "total_tokens": 19824,
+        "cost": null
+      },
+      "user": null,
+      "store": true,
+      "background": false,
+      "billing": {
+        "payer": "developer"
+      },
+      "completed_at": 1770886757,
+      "frequency_penalty": 0.0,
+      "max_tool_calls": null,
+      "presence_penalty": 0.0,
+      "prompt_cache_key": null,
+      "prompt_cache_retention": null,
+      "safety_identifier": null,
+      "service_tier": "default",
+      "top_logprobs": 0,
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && sed -n '1,200p' patch.txt",
+            "tool_call_id": "call_h98mFvnLHvI03tYJd7zApSoB"
+          }
+        ],
+        "cost": 0.005461049999999999,
+        "timestamp": 1770886757.6849105
+      }
+    },
+    {
+      "extra": {
+        "raw_output": "diff --git a/binding/multipart_form_mapping.go b/binding/multipart_form_mapping.go\nindex 4ebe832..b035716 100644\n--- a/binding/multipart_form_mapping.go\n+++ b/binding/multipart_form_mapping.go\n@@ -21,10 +21,28 @@ var (\n \n \t// ErrMultiFileHeaderLenInvalid array for []*multipart.FileHeader len invalid\n \tErrMultiFileHeaderLenInvalid = errors.New(\"unsupported len of array for []*multipart.FileHeader\")\n+\n+\tmultipartFileHeaderType = reflect.TypeOf(multipart.FileHeader{})\n )\n \n // TrySet tries to set a value by the multipart request with the binding a form file\n func (r *multipartRequest) TrySet(value reflect.Value, field reflect.StructField, key string, opt setOptions) (bool, error) {\n+\t// multipart.FileHeader is a special case.\n+\t//\n+\t// When browsers send a multipart field for a file input without selecting a file,\n+\t// the part can be represented with filename=\"\". In this case net/http may expose\n+\t// it as a regular form value (MultipartForm.Value) rather than MultipartForm.File.\n+\t//\n+\t// Treating such an empty value as JSON (the default behavior for struct fields)\n+\t// results in an error like: \"unexpected end of JSON input\".\n+\tif isMultipartFileHeaderValue(value) {\n+\t\tfiles := filterEmptyMultipartFiles(r.MultipartForm.File[key])\n+\t\tif len(files) == 0 {\n+\t\t\treturn false, nil\n+\t\t}\n+\t\treturn setByMultipartFormFile(value, field, files)\n+\t}\n+\n \tif files := r.MultipartForm.File[key]; len(files) != 0 {\n \t\treturn setByMultipartFormFile(value, field, files)\n \t}\n@@ -32,6 +50,45 @@ func (r *multipartRequest) TrySet(value reflect.Value, field reflect.StructField\n \treturn setByForm(value, field, r.MultipartForm.Value, key, opt)\n }\n \n+func isMultipartFileHeaderValue(value reflect.Value) bool {\n+\tt := value.Type()\n+\tfor t.Kind() == reflect.Ptr {\n+\t\tt = t.Elem()\n+\t}\n+\n+\tif t == multipartFileHeaderType {\n+\t\treturn true\n+\t}\n+\n+\tswitch t.Kind() {\n+\tcase reflect.Slice, reflect.Array:\n+\t\tet := t.Elem()\n+\t\tfor et.Kind() == reflect.Ptr {\n+\t\t\tet = et.Elem()\n+\t\t}\n+\t\treturn et == multipartFileHeaderType\n+\tdefault:\n+\t\treturn false\n+\t}\n+}\n+\n+func filterEmptyMultipartFiles(files []*multipart.FileHeader) []*multipart.FileHeader {\n+\tif len(files) == 0 {\n+\t\treturn files\n+\t}\n+\n+\tn := 0\n+\tfor i := range files {\n+\t\tfh := files[i]\n+\t\tif fh == nil || fh.Filename == \"\" {\n+\t\t\tcontinue\n+\t\t}\n+\t\tfiles[n] = fh\n+\t\tn++\n+\t}\n+\treturn files[:n]\n+}\n+\n func setByMultipartFormFile(value reflect.Value, field reflect.StructField, files []*multipart.FileHeader) (isSet bool, err error) {\n \tswitch value.Kind() {\n \tcase reflect.Ptr:\n",
+        "returncode": 0,
+        "timestamp": 1770886757.7338536,
+        "exception_info": ""
+      },
+      "type": "function_call_output",
+      "call_id": "call_h98mFvnLHvI03tYJd7zApSoB",
+      "output": "diff --git a/binding/multipart_form_mapping.go b/binding/multipart_form_mapping.go\nindex 4ebe832..b035716 100644\n--- a/binding/multipart_form_mapping.go\n+++ b/binding/multipart_form_mapping.go\n@@ -21,10 +21,28 @@ var (\n \n \t// ErrMultiFileHeaderLenInvalid array for []*multipart.FileHeader len invalid\n \tErrMultiFileHeaderLenInvalid = errors.New(\"unsupported len of array for []*multipart.FileHeader\")\n+\n+\tmultipartFileHeaderType = reflect.TypeOf(multipart.FileHeader{})\n )\n \n // TrySet tries to set a value by the multipart request with the binding a form file\n func (r *multipartRequest) TrySet(value reflect.Value, field reflect.StructField, key string, opt setOptions) (bool, error) {\n+\t// multipart.FileHeader is a special case.\n+\t//\n+\t// When browsers send a multipart field for a file input without selecting a file,\n+\t// the part can be represented with filename=\"\". In this case net/http may expose\n+\t// it as a regular form value (MultipartForm.Value) rather than MultipartForm.File.\n+\t//\n+\t// Treating such an empty value as JSON (the default behavior for struct fields)\n+\t// results in an error like: \"unexpected end of JSON input\".\n+\tif isMultipartFileHeaderValue(value) {\n+\t\tfiles := filterEmptyMultipartFiles(r.MultipartForm.File[key])\n+\t\tif len(files) == 0 {\n+\t\t\treturn false, nil\n+\t\t}\n+\t\treturn setByMultipartFormFile(value, field, files)\n+\t}\n+\n \tif files := r.MultipartForm.File[key]; len(files) != 0 {\n \t\treturn setByMultipartFormFile(value, field, files)\n \t}\n@@ -32,6 +50,45 @@ func (r *multipartRequest) TrySet(value reflect.Value, field reflect.StructField\n \treturn setByForm(value, field, r.MultipartForm.Value, key, opt)\n }\n \n+func isMultipartFileHeaderValue(value reflect.Value) bool {\n+\tt := value.Type()\n+\tfor t.Kind() == reflect.Ptr {\n+\t\tt = t.Elem()\n+\t}\n+\n+\tif t == multipartFileHeaderType {\n+\t\treturn true\n+\t}\n+\n+\tswitch t.Kind() {\n+\tcase reflect.Slice, reflect.Array:\n+\t\tet := t.Elem()\n+\t\tfor et.Kind() == reflect.Ptr {\n+\t\t\tet = et.Elem()\n+\t\t}\n+\t\treturn et == multipartFileHeaderType\n+\tdefault:\n+\t\treturn false\n+\t}\n+}\n+\n+func filterEmptyMultipartFiles(files []*multipart.FileHeader) []*multipart.FileHeader {\n+\tif len(files) == 0 {\n+\t\treturn files\n+\t}\n+\n+\tn := 0\n+\tfor i := range files {\n+\t\tfh := files[i]\n+\t\tif fh == nil || fh.Filename == \"\" {\n+\t\t\tcontinue\n+\t\t}\n+\t\tfiles[n] = fh\n+\t\tn++\n+\t}\n+\treturn files[:n]\n+}\n+\n func setByMultipartFormFile(value reflect.Value, field reflect.StructField, files []*multipart.FileHeader) (isSet bool, err error) {\n \tswitch value.Kind() {\n \tcase reflect.Ptr:\n[exit code 0]"
+    },
+    {
+      "id": "resp_bGl0ZWxsbTpjdXN0b21fbGxtX3Byb3ZpZGVyOm9wZW5haTttb2RlbF9pZDpOb25lO3Jlc3BvbnNlX2lkOnJlc3BfMDYwOWMyZDBiMGExZjQ4YTAwNjk4ZDk2NjVkMDRjODE5Mzk1MTNmODA0NTE1Yjc5N2U=",
+      "created_at": 1770886757,
+      "error": null,
+      "incomplete_details": null,
+      "instructions": null,
+      "metadata": {},
+      "model": "gpt-5.2-2025-12-11",
+      "object": "response",
+      "output": [
+        {
+          "id": "rs_0609c2d0b0a1f48a00698d96663fd48193b42ff08df6fa3d0a",
+          "summary": [],
+          "type": "reasoning",
+          "content": null,
+          "encrypted_content": null,
+          "status": null
+        },
+        {
+          "arguments": "{\"command\":\"cd /testbed && echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt\"}",
+          "call_id": "call_ZFKdYcEvqG3YBkgGMfSw1jqf",
+          "name": "bash",
+          "type": "function_call",
+          "id": "fc_0609c2d0b0a1f48a00698d9667ef308193a6b4de9201540695",
+          "status": "completed"
+        }
+      ],
+      "parallel_tool_calls": true,
+      "temperature": 1.0,
+      "tool_choice": "auto",
+      "tools": [
+        {
+          "name": "bash",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "description": "The bash command to execute"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "strict": true,
+          "type": "function",
+          "description": "Execute a bash command"
+        }
+      ],
+      "top_p": 0.98,
+      "max_output_tokens": null,
+      "previous_response_id": null,
+      "reasoning": {
+        "effort": "high",
+        "summary": null
+      },
+      "status": "completed",
+      "text": {
+        "format": {
+          "type": "text"
+        },
+        "verbosity": "medium"
+      },
+      "truncation": "disabled",
+      "usage": {
+        "input_tokens": 20542,
+        "input_tokens_details": {
+          "audio_tokens": null,
+          "cached_tokens": 19584,
+          "text_tokens": null
+        },
+        "output_tokens": 135,
+        "output_tokens_details": {
+          "reasoning_tokens": 99,
+          "text_tokens": null
+        },
+        "total_tokens": 20677,
+        "cost": null
+      },
+      "user": null,
+      "store": true,
+      "background": false,
+      "billing": {
+        "payer": "developer"
+      },
+      "completed_at": 1770886760,
+      "frequency_penalty": 0.0,
+      "max_tool_calls": null,
+      "presence_penalty": 0.0,
+      "prompt_cache_key": null,
+      "prompt_cache_retention": null,
+      "safety_identifier": null,
+      "service_tier": "default",
+      "top_logprobs": 0,
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /testbed && echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && cat patch.txt",
+            "tool_call_id": "call_ZFKdYcEvqG3YBkgGMfSw1jqf"
+          }
+        ],
+        "cost": 0.0069937,
+        "timestamp": 1770886760.5526183
+      }
+    },
+    {
+      "role": "exit",
+      "content": "diff --git a/binding/multipart_form_mapping.go b/binding/multipart_form_mapping.go\nindex 4ebe832..b035716 100644\n--- a/binding/multipart_form_mapping.go\n+++ b/binding/multipart_form_mapping.go\n@@ -21,10 +21,28 @@ var (\n \n \t// ErrMultiFileHeaderLenInvalid array for []*multipart.FileHeader len invalid\n \tErrMultiFileHeaderLenInvalid = errors.New(\"unsupported len of array for []*multipart.FileHeader\")\n+\n+\tmultipartFileHeaderType = reflect.TypeOf(multipart.FileHeader{})\n )\n \n // TrySet tries to set a value by the multipart request with the binding a form file\n func (r *multipartRequest) TrySet(value reflect.Value, field reflect.StructField, key string, opt setOptions) (bool, error) {\n+\t// multipart.FileHeader is a special case.\n+\t//\n+\t// When browsers send a multipart field for a file input without selecting a file,\n+\t// the part can be represented with filename=\"\". In this case net/http may expose\n+\t// it as a regular form value (MultipartForm.Value) rather than MultipartForm.File.\n+\t//\n+\t// Treating such an empty value as JSON (the default behavior for struct fields)\n+\t// results in an error like: \"unexpected end of JSON input\".\n+\tif isMultipartFileHeaderValue(value) {\n+\t\tfiles := filterEmptyMultipartFiles(r.MultipartForm.File[key])\n+\t\tif len(files) == 0 {\n+\t\t\treturn false, nil\n+\t\t}\n+\t\treturn setByMultipartFormFile(value, field, files)\n+\t}\n+\n \tif files := r.MultipartForm.File[key]; len(files) != 0 {\n \t\treturn setByMultipartFormFile(value, field, files)\n \t}\n@@ -32,6 +50,45 @@ func (r *multipartRequest) TrySet(value reflect.Value, field reflect.StructField\n \treturn setByForm(value, field, r.MultipartForm.Value, key, opt)\n }\n \n+func isMultipartFileHeaderValue(value reflect.Value) bool {\n+\tt := value.Type()\n+\tfor t.Kind() == reflect.Ptr {\n+\t\tt = t.Elem()\n+\t}\n+\n+\tif t == multipartFileHeaderType {\n+\t\treturn true\n+\t}\n+\n+\tswitch t.Kind() {\n+\tcase reflect.Slice, reflect.Array:\n+\t\tet := t.Elem()\n+\t\tfor et.Kind() == reflect.Ptr {\n+\t\t\tet = et.Elem()\n+\t\t}\n+\t\treturn et == multipartFileHeaderType\n+\tdefault:\n+\t\treturn false\n+\t}\n+}\n+\n+func filterEmptyMultipartFiles(files []*multipart.FileHeader) []*multipart.FileHeader {\n+\tif len(files) == 0 {\n+\t\treturn files\n+\t}\n+\n+\tn := 0\n+\tfor i := range files {\n+\t\tfh := files[i]\n+\t\tif fh == nil || fh.Filename == \"\" {\n+\t\t\tcontinue\n+\t\t}\n+\t\tfiles[n] = fh\n+\t\tn++\n+\t}\n+\treturn files[:n]\n+}\n+\n func setByMultipartFormFile(value reflect.Value, field reflect.StructField, files []*multipart.FileHeader) (isSet bool, err error) {\n \tswitch value.Kind() {\n \tcase reflect.Ptr:\n",
+      "extra": {
+        "exit_status": "Submitted",
+        "submission": "diff --git a/binding/multipart_form_mapping.go b/binding/multipart_form_mapping.go\nindex 4ebe832..b035716 100644\n--- a/binding/multipart_form_mapping.go\n+++ b/binding/multipart_form_mapping.go\n@@ -21,10 +21,28 @@ var (\n \n \t// ErrMultiFileHeaderLenInvalid array for []*multipart.FileHeader len invalid\n \tErrMultiFileHeaderLenInvalid = errors.New(\"unsupported len of array for []*multipart.FileHeader\")\n+\n+\tmultipartFileHeaderType = reflect.TypeOf(multipart.FileHeader{})\n )\n \n // TrySet tries to set a value by the multipart request with the binding a form file\n func (r *multipartRequest) TrySet(value reflect.Value, field reflect.StructField, key string, opt setOptions) (bool, error) {\n+\t// multipart.FileHeader is a special case.\n+\t//\n+\t// When browsers send a multipart field for a file input without selecting a file,\n+\t// the part can be represented with filename=\"\". In this case net/http may expose\n+\t// it as a regular form value (MultipartForm.Value) rather than MultipartForm.File.\n+\t//\n+\t// Treating such an empty value as JSON (the default behavior for struct fields)\n+\t// results in an error like: \"unexpected end of JSON input\".\n+\tif isMultipartFileHeaderValue(value) {\n+\t\tfiles := filterEmptyMultipartFiles(r.MultipartForm.File[key])\n+\t\tif len(files) == 0 {\n+\t\t\treturn false, nil\n+\t\t}\n+\t\treturn setByMultipartFormFile(value, field, files)\n+\t}\n+\n \tif files := r.MultipartForm.File[key]; len(files) != 0 {\n \t\treturn setByMultipartFormFile(value, field, files)\n \t}\n@@ -32,6 +50,45 @@ func (r *multipartRequest) TrySet(value reflect.Value, field reflect.StructField\n \treturn setByForm(value, field, r.MultipartForm.Value, key, opt)\n }\n \n+func isMultipartFileHeaderValue(value reflect.Value) bool {\n+\tt := value.Type()\n+\tfor t.Kind() == reflect.Ptr {\n+\t\tt = t.Elem()\n+\t}\n+\n+\tif t == multipartFileHeaderType {\n+\t\treturn true\n+\t}\n+\n+\tswitch t.Kind() {\n+\tcase reflect.Slice, reflect.Array:\n+\t\tet := t.Elem()\n+\t\tfor et.Kind() == reflect.Ptr {\n+\t\t\tet = et.Elem()\n+\t\t}\n+\t\treturn et == multipartFileHeaderType\n+\tdefault:\n+\t\treturn false\n+\t}\n+}\n+\n+func filterEmptyMultipartFiles(files []*multipart.FileHeader) []*multipart.FileHeader {\n+\tif len(files) == 0 {\n+\t\treturn files\n+\t}\n+\n+\tn := 0\n+\tfor i := range files {\n+\t\tfh := files[i]\n+\t\tif fh == nil || fh.Filename == \"\" {\n+\t\t\tcontinue\n+\t\t}\n+\t\tfiles[n] = fh\n+\t\tn++\n+\t}\n+\treturn files[:n]\n+}\n+\n func setByMultipartFormFile(value reflect.Value, field reflect.StructField, files []*multipart.FileHeader) (isSet bool, err error) {\n \tswitch value.Kind() {\n \tcase reflect.Ptr:\n"
+      }
+    }
+  ],
+  "trajectory_format": "mini-swe-agent-1.1",
+  "instance_id": "gin-gonic__gin-3820"
+}

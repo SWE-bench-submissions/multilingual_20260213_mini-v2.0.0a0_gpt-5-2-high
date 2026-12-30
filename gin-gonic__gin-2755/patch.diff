@@ -1,0 +1,26 @@
+diff --git a/context.go b/context.go
+index ede16fd..74ff372 100644
+--- a/context.go
++++ b/context.go
+@@ -97,7 +97,20 @@ func (c *Context) reset() {
+ 	c.Accepted = nil
+ 	c.queryCache = nil
+ 	c.formCache = nil
+-	*c.params = (*c.params)[:0]
++	if c.params != nil {
++		// Ensure the internal params slice can hold all possible route params.
++		//
++		// Contexts can outlive router registrations (e.g. gin.CreateTestContext()
++		// returns a context before routes are added, or routes are added after the
++		// engine has started serving and contexts already exist in the sync.Pool).
++		// The router tree expects params to be preallocated up to engine.maxParams
++		// to avoid allocations.
++		if c.engine != nil && cap(*c.params) < int(c.engine.maxParams) {
++			*c.params = make(Params, 0, c.engine.maxParams)
++		} else {
++			*c.params = (*c.params)[:0]
++		}
++	}
+ }
+ 
+ // Copy returns a copy of the current context that can be safely used outside the request's scope.

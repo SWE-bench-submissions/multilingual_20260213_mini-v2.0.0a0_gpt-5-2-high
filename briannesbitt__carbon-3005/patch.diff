@@ -1,0 +1,148 @@
+diff --git a/src/Carbon/CarbonInterval.php b/src/Carbon/CarbonInterval.php
+index d6373e24..8ef4633f 100644
+--- a/src/Carbon/CarbonInterval.php
++++ b/src/Carbon/CarbonInterval.php
+@@ -537,6 +537,143 @@ class CarbonInterval extends DateInterval implements CarbonConverterInterface
+         }
+     }
+ 
++    private static function getSerializedProperty(array $data, string $property, mixed $default = null): mixed
++    {
++        $keys = [
++            $property,
++            "\0*\0$property",
++            "\0".self::class."\0$property",
++        ];
++
++        foreach ($keys as $key) {
++            if (array_key_exists($key, $data)) {
++                return $data[$key];
++            }
++        }
++
++        return $default;
++    }
++
++    /**
++     * Serialize the interval without embedding the translator instance.
++     *
++     * CarbonInterval instances created from date differences can carry a local translator
++     * (for forHumans() output). Translators are not meant to be serialized (they can
++     * contain Closures), so we only store the locale and restore it on unserialize.
++     */
++    public function __serialize(): array
++    {
++        $dumpLocale = null;
++
++        if ($this->localTranslator) {
++            $dumpLocale = $this->getTranslatorLocale($this->localTranslator);
++        }
++
++        $fromString = ((array) $this)['from_string'] ?? false;
++
++        return [
++            // DateInterval internal state
++            'y' => $this->y,
++            'm' => $this->m,
++            'd' => $this->d,
++            'h' => $this->h,
++            'i' => $this->i,
++            's' => $this->s,
++            'f' => $this->f,
++            'invert' => $this->invert,
++            'days' => $this->days,
++            'from_string' => $fromString,
++
++            // CarbonInterval internal state
++            'timezoneSetting' => $this->timezoneSetting,
++            'originalInput' => $this->originalInput,
++            'startDate' => $this->startDate,
++            'endDate' => $this->endDate,
++            'rawInterval' => $this->rawInterval,
++            'initialValues' => $this->initialValues,
++
++            // Options
++            'localMonthsOverflow' => $this->localMonthsOverflow,
++            'localYearsOverflow' => $this->localYearsOverflow,
++            'localStrictModeEnabled' => $this->localStrictModeEnabled,
++            'localHumanDiffOptions' => $this->localHumanDiffOptions,
++            'localToStringFormat' => $this->localToStringFormat,
++            'localSerializer' => $this->localSerializer,
++            'localMacros' => $this->localMacros,
++            'localGenericMacros' => $this->localGenericMacros,
++            'localFormatFunction' => $this->localFormatFunction,
++            'step' => $this->step,
++
++            // Locale dump (instead of the translator instance)
++            'dumpLocale' => $dumpLocale,
++        ];
++    }
++
++    /**
++     * Restore the interval state from data produced by {@see __serialize()}.
++     */
++    public function __unserialize(array $data): void
++    {
++        parent::__unserialize([
++            'y' => (int) ($data['y'] ?? 0),
++            'm' => (int) ($data['m'] ?? 0),
++            'd' => (int) ($data['d'] ?? 0),
++            'h' => (int) ($data['h'] ?? 0),
++            'i' => (int) ($data['i'] ?? 0),
++            's' => (int) ($data['s'] ?? 0),
++            'f' => (float) ($data['f'] ?? 0.0),
++            'invert' => (int) ($data['invert'] ?? 0),
++            'days' => $data['days'] ?? false,
++            'from_string' => (bool) ($data['from_string'] ?? false),
++        ]);
++
++        $this->timezoneSetting = self::getSerializedProperty($data, 'timezoneSetting');
++        $this->timezoneSetting ??= self::getSerializedProperty($data, 'tzName');
++        $this->originalInput = self::getSerializedProperty($data, 'originalInput');
++        $this->startDate = self::getSerializedProperty($data, 'startDate');
++        $this->endDate = self::getSerializedProperty($data, 'endDate');
++        $this->rawInterval = self::getSerializedProperty($data, 'rawInterval');
++        $this->initialValues = self::getSerializedProperty($data, 'initialValues');
++
++        $this->localMonthsOverflow = self::getSerializedProperty($data, 'localMonthsOverflow');
++        $this->localYearsOverflow = self::getSerializedProperty($data, 'localYearsOverflow');
++        $this->localStrictModeEnabled = self::getSerializedProperty($data, 'localStrictModeEnabled');
++        $this->localHumanDiffOptions = self::getSerializedProperty($data, 'localHumanDiffOptions');
++        $this->localToStringFormat = self::getSerializedProperty($data, 'localToStringFormat');
++        $this->localSerializer = self::getSerializedProperty($data, 'localSerializer');
++        $this->localMacros = self::getSerializedProperty($data, 'localMacros');
++        $this->localGenericMacros = self::getSerializedProperty($data, 'localGenericMacros');
++        $this->localFormatFunction = self::getSerializedProperty($data, 'localFormatFunction');
++        $this->step = self::getSerializedProperty($data, 'step');
++
++        $dumpLocale = self::getSerializedProperty($data, 'dumpLocale');
++
++        if ($dumpLocale !== null) {
++            $this->locale($dumpLocale);
++        }
++    }
++
++    /**
++     * Handle legacy serialized objects (pre-__serialize) that may contain older property names.
++     */
++    public function __wakeup(): void
++    {
++        if ($this->timezoneSetting === null) {
++            // Look for legacy tzName (could be a mangled protected property name).
++            foreach ((array) $this as $key => $value) {
++                if ($value !== null && is_string($key) && preg_match('/tzName\z/', $key)) {
++                    $this->timezoneSetting = $value;
++                    break;
++                }
++            }
++
++            // Also support a public dynamic tzName if any.
++            if ($this->timezoneSetting === null && isset($this->tzName)) {
++                $this->timezoneSetting = $this->tzName;
++            }
++        }
++    }
++
+     /**
+      * Returns the factor for a given source-to-target couple.
+      *

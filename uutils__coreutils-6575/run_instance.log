@@ -1,0 +1,141 @@
+2026-02-12 17:49:18,713 - INFO - Creating container for uutils__coreutils-6575...
+2026-02-12 17:49:22,396 - INFO - Container for uutils__coreutils-6575 created: a22e306f3c6d931506eb8dc7705c09280accb1719c2aa23d607a4e16477cb5d0
+2026-02-12 17:49:25,300 - INFO - Container for uutils__coreutils-6575 started: a22e306f3c6d931506eb8dc7705c09280accb1719c2aa23d607a4e16477cb5d0
+2026-02-12 17:49:25,300 - INFO - Intermediate patch for uutils__coreutils-6575 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/uutils__coreutils-6575/patch.diff, now applying to container...
+2026-02-12 17:49:25,757 - INFO - >>>>> Applied Patch:
+Checking patch src/uu/cksum/src/cksum.rs...
+Applied patch src/uu/cksum/src/cksum.rs cleanly.
+
+2026-02-12 17:49:25,936 - INFO - Git diff before:
+diff --git a/src/uu/cksum/src/cksum.rs b/src/uu/cksum/src/cksum.rs
+index 0c807c8c4..1a59e420f 100644
+--- a/src/uu/cksum/src/cksum.rs
++++ b/src/uu/cksum/src/cksum.rs
+@@ -4,8 +4,9 @@
+ // file that was distributed with this source code.
+ 
+ // spell-checker:ignore (ToDO) fname, algo
++use clap::builder::ValueParser;
+ use clap::{crate_version, value_parser, Arg, ArgAction, Command};
+-use std::ffi::OsStr;
++use std::ffi::{OsStr, OsString};
+ use std::fs::File;
+ use std::io::{self, stdin, stdout, BufReader, Read, Write};
+ use std::iter;
+@@ -16,6 +17,7 @@ use uucore::checksum::{
+     ALGORITHM_OPTIONS_SYSV, SUPPORTED_ALGORITHMS,
+ };
+ use uucore::{
++    Args,
+     encoding,
+     error::{FromIo, UResult, USimpleError},
+     format_usage, help_about, help_section, help_usage, show,
+@@ -234,7 +236,7 @@ fn handle_tag_text_binary_flags(matches: &clap::ArgMatches) -> UResult<(bool, bo
+ 
+     let binary_flag: bool = matches.get_flag(options::BINARY);
+ 
+-    let args: Vec<String> = std::env::args().collect();
++    let args: Vec<String> = uucore::args_os().collect_lossy();
+     let had_reset = had_reset(&args);
+ 
+     let asterisk: bool = prompt_asterisk(tag, binary_flag, had_reset);
+@@ -298,7 +300,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
+ 
+         // Execute the checksum validation based on the presence of files or the use of stdin
+ 
+-        let files = matches.get_many::<String>(options::FILE).map_or_else(
++        let files = matches.get_many::<OsString>(options::FILE).map_or_else(
+             || iter::once(OsStr::new("-")).collect::<Vec<_>>(),
+             |files| files.map(OsStr::new).collect::<Vec<_>>(),
+         );
+@@ -337,7 +339,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
+         asterisk,
+     };
+ 
+-    match matches.get_many::<String>(options::FILE) {
++    match matches.get_many::<OsString>(options::FILE) {
+         Some(files) => cksum(opts, files.map(OsStr::new))?,
+         None => cksum(opts, iter::once(OsStr::new("-")))?,
+     };
+@@ -356,7 +358,9 @@ pub fn uu_app() -> Command {
+             Arg::new(options::FILE)
+                 .hide(true)
+                 .action(clap::ArgAction::Append)
+-                .value_hint(clap::ValueHint::FilePath),
++                .value_hint(clap::ValueHint::FilePath)
++                // Filenames are not necessarily valid UTF-8 on Unix-like platforms.
++                .value_parser(ValueParser::os_string()),
+         )
+         .arg(
+             Arg::new(options::ALGORITHM)
+2026-02-12 17:49:25,937 - INFO - Eval script for uutils__coreutils-6575 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/uutils__coreutils-6575/eval.sh; copying to container...
+2026-02-12 17:50:46,780 - INFO - Test runtime: 80.81 seconds
+2026-02-12 17:50:46,780 - INFO - Test output for uutils__coreutils-6575 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/uutils__coreutils-6575/test_output.txt
+2026-02-12 17:50:46,832 - INFO - Git diff after:
+diff --git a/src/uu/cksum/src/cksum.rs b/src/uu/cksum/src/cksum.rs
+index 0c807c8c4..1a59e420f 100644
+--- a/src/uu/cksum/src/cksum.rs
++++ b/src/uu/cksum/src/cksum.rs
+@@ -4,8 +4,9 @@
+ // file that was distributed with this source code.
+ 
+ // spell-checker:ignore (ToDO) fname, algo
++use clap::builder::ValueParser;
+ use clap::{crate_version, value_parser, Arg, ArgAction, Command};
+-use std::ffi::OsStr;
++use std::ffi::{OsStr, OsString};
+ use std::fs::File;
+ use std::io::{self, stdin, stdout, BufReader, Read, Write};
+ use std::iter;
+@@ -16,6 +17,7 @@ use uucore::checksum::{
+     ALGORITHM_OPTIONS_SYSV, SUPPORTED_ALGORITHMS,
+ };
+ use uucore::{
++    Args,
+     encoding,
+     error::{FromIo, UResult, USimpleError},
+     format_usage, help_about, help_section, help_usage, show,
+@@ -234,7 +236,7 @@ fn handle_tag_text_binary_flags(matches: &clap::ArgMatches) -> UResult<(bool, bo
+ 
+     let binary_flag: bool = matches.get_flag(options::BINARY);
+ 
+-    let args: Vec<String> = std::env::args().collect();
++    let args: Vec<String> = uucore::args_os().collect_lossy();
+     let had_reset = had_reset(&args);
+ 
+     let asterisk: bool = prompt_asterisk(tag, binary_flag, had_reset);
+@@ -298,7 +300,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
+ 
+         // Execute the checksum validation based on the presence of files or the use of stdin
+ 
+-        let files = matches.get_many::<String>(options::FILE).map_or_else(
++        let files = matches.get_many::<OsString>(options::FILE).map_or_else(
+             || iter::once(OsStr::new("-")).collect::<Vec<_>>(),
+             |files| files.map(OsStr::new).collect::<Vec<_>>(),
+         );
+@@ -337,7 +339,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
+         asterisk,
+     };
+ 
+-    match matches.get_many::<String>(options::FILE) {
++    match matches.get_many::<OsString>(options::FILE) {
+         Some(files) => cksum(opts, files.map(OsStr::new))?,
+         None => cksum(opts, iter::once(OsStr::new("-")))?,
+     };
+@@ -356,7 +358,9 @@ pub fn uu_app() -> Command {
+             Arg::new(options::FILE)
+                 .hide(true)
+                 .action(clap::ArgAction::Append)
+-                .value_hint(clap::ValueHint::FilePath),
++                .value_hint(clap::ValueHint::FilePath)
++                // Filenames are not necessarily valid UTF-8 on Unix-like platforms.
++                .value_parser(ValueParser::os_string()),
+         )
+         .arg(
+             Arg::new(options::ALGORITHM)
+2026-02-12 17:50:46,832 - INFO - Grading answer for uutils__coreutils-6575...
+2026-02-12 17:50:46,832 - INFO - report: {'uutils__coreutils-6575': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': [], 'failure': ['test_cksum::test_non_utf8_filename']}, 'PASS_TO_PASS': {'success': ['test_cksum::test_arg_overrides_stdin', 'test_cksum::test_base64_multiple_files', 'test_cksum::test_base64_raw_conflicts', 'test_cksum::test_blake2b_bits', 'test_cksum::test_all_algorithms_fail_on_folder', 'test_cksum::test_blake2b_512', 'test_cksum::test_bsd_case', 'test_cksum::test_binary_file', 'test_cksum::test_check_algo', 'test_cksum::test_check_algo_err', 'test_cksum::test_check_base64_hashes', 'test_cksum::test_check_directory_error', 'test_cksum::test_check_error_incorrect_format', 'test_cksum::test_check_pipe', 'test_cksum::test_cksum_check_case', 'test_cksum::test_base64_single_file', 'test_cksum::test_check_md5_format', 'test_cksum::test_cksum_check_empty_line', 'test_cksum::test_cksum_check_leading_info', 'test_cksum::test_cksum_check_invalid', 'test_cksum::test_cksum_check_space', 'test_cksum::test_conflicting_options', 'test_cksum::test_cksum_check', 'test_cksum::test_crc_for_bigger_than_32_bytes', 'test_cksum::test_dev_null', 'test_cksum::test_cksum_check_failed', 'test_cksum::test_cksum_garbage', 'test_cksum::test_empty_file', 'test_cksum::test_fail_on_folder', 'test_cksum::test_folder_and_file', 'test_cksum::test_invalid_arg', 'test_cksum::test_cksum_mixed', 'test_cksum::test_length', 'test_cksum::test_length_greater_than_512', 'test_cksum::test_length_not_supported', 'test_cksum::test_algorithm_single_file', 'test_cksum::test_length_is_zero', 'test_cksum::test_algorithm_stdin', 'test_cksum::test_algorithm_multiple_files', 'test_cksum::test_length_repeated', 'test_cksum::test_multiple_files', 'test_cksum::test_one_nonexisting_file', 'test_cksum::test_nonexisting_file', 'test_cksum::test_raw_multiple_files', 'test_cksum::test_nonexisting_file_out', 'test_cksum::test_length_with_wrong_algorithm', 'test_cksum::test_reset_binary', 'test_cksum::test_single_file', 'test_cksum::test_repeated_flags', 'test_cksum::test_stdin_larger_than_128_bytes', 'test_cksum::test_stdin', 'test_cksum::test_tag_after_untagged', 'test_cksum::test_tag_short', 'test_cksum::test_text_tag', 'test_cksum::test_untagged_algorithm_after_tag', 'test_cksum::test_unknown_sha', 'test_cksum::test_several_files_error_mgmt', 'test_cksum::test_untagged_multiple_files', 'test_cksum::test_untagged_single_file', 'test_cksum::test_untagged_stdin', 'test_cksum::test_raw_single_file', 'test_cksum::test_untagged_algorithm_multiple_files', 'test_cksum::test_untagged_algorithm_single_file', 'test_cksum::test_untagged_algorithm_stdin'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for uutils__coreutils-6575: resolved: False
+2026-02-12 17:50:46,832 - INFO - Attempting to stop container sweb.eval.uutils__coreutils-6575.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:51:11,836 - INFO - Attempting to remove container sweb.eval.uutils__coreutils-6575.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:51:12,662 - INFO - Container sweb.eval.uutils__coreutils-6575.mini-v2-final-gpt-5-2-high removed.

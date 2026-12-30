@@ -1,0 +1,120 @@
+2026-02-12 17:41:13,602 - INFO - Creating container for projectlombok__lombok-3594...
+2026-02-12 17:41:19,562 - INFO - Container for projectlombok__lombok-3594 created: f923650ce02f236a5e649c3e6bcd4e3f5fd6f27e2a05db823ca3e5aacc444a0e
+2026-02-12 17:41:20,018 - INFO - Container for projectlombok__lombok-3594 started: f923650ce02f236a5e649c3e6bcd4e3f5fd6f27e2a05db823ca3e5aacc444a0e
+2026-02-12 17:41:20,018 - INFO - Intermediate patch for projectlombok__lombok-3594 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/projectlombok__lombok-3594/patch.diff, now applying to container...
+2026-02-12 17:41:21,359 - INFO - >>>>> Applied Patch:
+/tmp/patch.diff:19: trailing whitespace.
+			
+Checking patch src/core/lombok/javac/handlers/HandleSuperBuilder.java...
+Applied patch src/core/lombok/javac/handlers/HandleSuperBuilder.java cleanly.
+warning: 1 line adds whitespace errors.
+
+2026-02-12 17:41:21,655 - INFO - Git diff before:
+diff --git a/buildScripts/tests.ant.xml b/buildScripts/tests.ant.xml
+index ade6fbff..2005ce93 100644
+--- a/buildScripts/tests.ant.xml
++++ b/buildScripts/tests.ant.xml
+@@ -342,4 +342,16 @@ This buildfile is part of projectlombok.org. It takes care of compiling and runn
+ 	
+ 	<target name="test" depends="test.javacCurrent, test.eclipse-202212" description="runs the tests against the default JVM, javac, and eclipse" />
+ 	<target name="test.broad" depends="test.javac8, test.javac17, test.javac20, test.eclipse-oxygen, test.eclipse-202212, test.eclipse-202006-jdk8" description="runs the tests against the default JVM, javac, and eclipse" />
++<target name="test.instance" depends="test.compile, test.formatter.compile" description="Runs test cases for the swe-bench instance">
++      <junit printsummary="yes" fork="true" forkmode="once" haltonfailure="no">
++        <formatter classname="lombok.ant.SimpleTestFormatter" usefile="false" unless="tests.quiet" />
++        <classpath location="build/ant" />
++        <classpath refid="cp.test" />
++        <classpath refid="cp.stripe" />
++        <classpath refid="packing.basedirs.path" />
++        <classpath location="build/tests" />
++        <classpath location="build/teststubs" />
++        <test name="lombok.transform.TestWithDelombok" />
++      </junit>
++    </target>
+ </project>
+diff --git a/src/core/lombok/javac/handlers/HandleSuperBuilder.java b/src/core/lombok/javac/handlers/HandleSuperBuilder.java
+index 3a230437..a6191c7b 100644
+--- a/src/core/lombok/javac/handlers/HandleSuperBuilder.java
++++ b/src/core/lombok/javac/handlers/HandleSuperBuilder.java
+@@ -1101,13 +1101,16 @@ public class HandleSuperBuilder extends JavacAnnotationHandler<SuperBuilder> {
+ 		ListBuffer<JCExpression> typeParamsForBuilderParameter = new ListBuffer<JCExpression>();
+ 		for (JCTree typeParam : typeParams) {
+ 			if (typeParam instanceof JCTypeParameter) {
+-				typeParamsForBuilderParameter.append(maker.Ident(((JCTypeParameter)typeParam).getName()));
+-			} else if (typeParam instanceof JCIdent) {
+-				typeParamsForBuilderParameter.append(maker.Ident(((JCIdent)typeParam).getName()));
+-			} else if (typeParam instanceof JCFieldAccess) {
+-				typeParamsForBuilderParameter.append(copySelect(maker, (JCFieldAccess) typeParam));
+-			} else if (typeParam instanceof JCTypeApply) {
+-				typeParamsForBuilderParameter.append(cloneType(maker, (JCTypeApply)typeParam, source));
++				typeParamsForBuilderParameter.append(maker.Ident(((JCTypeParameter) typeParam).getName()));
++				continue;
++			}
++			
++			// Superclass type arguments can include TYPE_USE annotations (e.g. Parent<@A String>),
++			// which javac represents as JCAnnotatedType. If we ignore these nodes, Lombok
++			// generates an incorrect number of type arguments for the superclass builder.
++			if (typeParam instanceof JCExpression) {
++				typeParamsForBuilderParameter.append(cloneType(maker, (JCExpression) typeParam, source));
++				continue;
+ 			}
+ 		}
+ 		return typeParamsForBuilderParameter;
+2026-02-12 17:41:21,655 - INFO - Eval script for projectlombok__lombok-3594 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/projectlombok__lombok-3594/eval.sh; copying to container...
+2026-02-12 17:42:27,107 - INFO - Test runtime: 65.40 seconds
+2026-02-12 17:42:27,108 - INFO - Test output for projectlombok__lombok-3594 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/projectlombok__lombok-3594/test_output.txt
+2026-02-12 17:42:27,164 - INFO - Git diff after:
+diff --git a/buildScripts/tests.ant.xml b/buildScripts/tests.ant.xml
+index ade6fbff..2005ce93 100644
+--- a/buildScripts/tests.ant.xml
++++ b/buildScripts/tests.ant.xml
+@@ -342,4 +342,16 @@ This buildfile is part of projectlombok.org. It takes care of compiling and runn
+ 	
+ 	<target name="test" depends="test.javacCurrent, test.eclipse-202212" description="runs the tests against the default JVM, javac, and eclipse" />
+ 	<target name="test.broad" depends="test.javac8, test.javac17, test.javac20, test.eclipse-oxygen, test.eclipse-202212, test.eclipse-202006-jdk8" description="runs the tests against the default JVM, javac, and eclipse" />
++<target name="test.instance" depends="test.compile, test.formatter.compile" description="Runs test cases for the swe-bench instance">
++      <junit printsummary="yes" fork="true" forkmode="once" haltonfailure="no">
++        <formatter classname="lombok.ant.SimpleTestFormatter" usefile="false" unless="tests.quiet" />
++        <classpath location="build/ant" />
++        <classpath refid="cp.test" />
++        <classpath refid="cp.stripe" />
++        <classpath refid="packing.basedirs.path" />
++        <classpath location="build/tests" />
++        <classpath location="build/teststubs" />
++        <test name="lombok.transform.TestWithDelombok" />
++      </junit>
++    </target>
+ </project>
+diff --git a/src/core/lombok/javac/handlers/HandleSuperBuilder.java b/src/core/lombok/javac/handlers/HandleSuperBuilder.java
+index 3a230437..a6191c7b 100644
+--- a/src/core/lombok/javac/handlers/HandleSuperBuilder.java
++++ b/src/core/lombok/javac/handlers/HandleSuperBuilder.java
+@@ -1101,13 +1101,16 @@ public class HandleSuperBuilder extends JavacAnnotationHandler<SuperBuilder> {
+ 		ListBuffer<JCExpression> typeParamsForBuilderParameter = new ListBuffer<JCExpression>();
+ 		for (JCTree typeParam : typeParams) {
+ 			if (typeParam instanceof JCTypeParameter) {
+-				typeParamsForBuilderParameter.append(maker.Ident(((JCTypeParameter)typeParam).getName()));
+-			} else if (typeParam instanceof JCIdent) {
+-				typeParamsForBuilderParameter.append(maker.Ident(((JCIdent)typeParam).getName()));
+-			} else if (typeParam instanceof JCFieldAccess) {
+-				typeParamsForBuilderParameter.append(copySelect(maker, (JCFieldAccess) typeParam));
+-			} else if (typeParam instanceof JCTypeApply) {
+-				typeParamsForBuilderParameter.append(cloneType(maker, (JCTypeApply)typeParam, source));
++				typeParamsForBuilderParameter.append(maker.Ident(((JCTypeParameter) typeParam).getName()));
++				continue;
++			}
++			
++			// Superclass type arguments can include TYPE_USE annotations (e.g. Parent<@A String>),
++			// which javac represents as JCAnnotatedType. If we ignore these nodes, Lombok
++			// generates an incorrect number of type arguments for the superclass builder.
++			if (typeParam instanceof JCExpression) {
++				typeParamsForBuilderParameter.append(cloneType(maker, (JCExpression) typeParam, source));
++				continue;
+ 			}
+ 		}
+ 		return typeParamsForBuilderParameter;
+2026-02-12 17:42:27,164 - INFO - Grading answer for projectlombok__lombok-3594...
+2026-02-12 17:42:27,164 - INFO - report: {'projectlombok__lombok-3594': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['javac-SuperBuilderWithAnnotatedTypeParam.java(lombok.transform.TestWithDelombok)'], 'failure': []}, 'PASS_TO_PASS': {'success': ['javac-SuperBuilderWithDefaults.java(lombok.transform.TestWithDelombok)', 'javac-SuperBuilderWithGenerics.java(lombok.transform.TestWithDelombok)'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for projectlombok__lombok-3594: resolved: True
+2026-02-12 17:42:27,164 - INFO - Attempting to stop container sweb.eval.projectlombok__lombok-3594.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:42:45,156 - INFO - Attempting to remove container sweb.eval.projectlombok__lombok-3594.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:42:45,981 - INFO - Container sweb.eval.projectlombok__lombok-3594.mini-v2-final-gpt-5-2-high removed.

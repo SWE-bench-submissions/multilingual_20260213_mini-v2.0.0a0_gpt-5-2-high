@@ -1,0 +1,32 @@
+diff --git a/src/Fixer/Import/FullyQualifiedStrictTypesFixer.php b/src/Fixer/Import/FullyQualifiedStrictTypesFixer.php
+index 62c28eef3..71d1a0839 100644
+--- a/src/Fixer/Import/FullyQualifiedStrictTypesFixer.php
++++ b/src/Fixer/Import/FullyQualifiedStrictTypesFixer.php
+@@ -233,6 +233,7 @@ public function isCandidate(Tokens $tokens): bool
+             T_DOUBLE_COLON,
+             T_DOC_COMMENT,
+             T_EXTENDS,
++            ...(\defined('T_FN') ? [T_FN] : []), // @TODO: drop condition when PHP 7.4+ is required
+             T_FUNCTION,
+             T_IMPLEMENTS,
+             T_INSTANCEOF,
+@@ -293,6 +294,10 @@ protected function applyFix(\SplFileInfo $file, Tokens $tokens): void
+     {
+         $namespaceUsesAnalyzer = new NamespaceUsesAnalyzer();
+         $functionsAnalyzer = new FunctionsAnalyzer();
++        $functionTokenKinds = [T_FUNCTION];
++        if (\defined('T_FN')) { // @TODO: drop condition when PHP 7.4+ is required
++            $functionTokenKinds[] = T_FN;
++        }
+ 
+         $this->symbolsForImport = [];
+ 
+@@ -336,7 +341,7 @@ protected function applyFix(\SplFileInfo $file, Tokens $tokens): void
+                         --$openedCurlyBrackets;
+                     } elseif ($discoverSymbolsPhase && $tokens[$index]->isGivenKind($classyKinds)) {
+                         $this->fixNextName($tokens, $index, $uses, $namespaceName);
+-                    } elseif ($tokens[$index]->isGivenKind(T_FUNCTION)) {
++                    } elseif ($tokens[$index]->isGivenKind($functionTokenKinds)) {
+                         $this->fixFunction($functionsAnalyzer, $tokens, $index, $uses, $namespaceName);
+                     } elseif ($tokens[$index]->isGivenKind([T_EXTENDS, T_IMPLEMENTS])) {
+                         $this->fixExtendsImplements($tokens, $index, $uses, $namespaceName);

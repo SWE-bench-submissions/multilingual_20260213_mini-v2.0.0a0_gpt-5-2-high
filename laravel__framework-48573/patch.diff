@@ -1,0 +1,48 @@
+diff --git a/src/Illuminate/Cache/DatabaseStore.php b/src/Illuminate/Cache/DatabaseStore.php
+index 19c4ccefe4..adca156a8b 100755
+--- a/src/Illuminate/Cache/DatabaseStore.php
++++ b/src/Illuminate/Cache/DatabaseStore.php
+@@ -114,7 +114,7 @@ public function get($key)
+         // If this cache expiration date is past the current time, we will remove this
+         // item from the cache. Then we will return a null value since the cache is
+         // expired. We will use "Carbon" to make this comparison with the column.
+-        if ($this->currentTime() >= $cache->expiration) {
++        if ($this->currentTime() > $cache->expiration) {
+             $this->forget($key);
+ 
+             return;
+diff --git a/src/Illuminate/Cache/DynamoDbStore.php b/src/Illuminate/Cache/DynamoDbStore.php
+index 73aef8d612..3dae2b72f5 100644
+--- a/src/Illuminate/Cache/DynamoDbStore.php
++++ b/src/Illuminate/Cache/DynamoDbStore.php
+@@ -183,7 +183,7 @@ protected function isExpired(array $item, $expiration = null)
+         $expiration = $expiration ?: Carbon::now();
+ 
+         return isset($item[$this->expirationAttribute]) &&
+-               $expiration->getTimestamp() >= $item[$this->expirationAttribute]['N'];
++               $expiration->getTimestamp() > $item[$this->expirationAttribute]['N'];
+     }
+ 
+     /**
+diff --git a/src/Illuminate/Cache/FileStore.php b/src/Illuminate/Cache/FileStore.php
+index b18e568f64..b5324f60e9 100755
+--- a/src/Illuminate/Cache/FileStore.php
++++ b/src/Illuminate/Cache/FileStore.php
+@@ -117,7 +117,7 @@ public function add($key, $value, $seconds)
+ 
+         $expire = $file->read(10);
+ 
+-        if (empty($expire) || $this->currentTime() >= $expire) {
++        if (empty($expire) || $this->currentTime() > $expire) {
+             $file->truncate()
+                 ->write($this->expiration($seconds).serialize($value))
+                 ->close();
+@@ -300,7 +300,7 @@ protected function getPayload($key)
+         // If the current time is greater than expiration timestamps we will delete
+         // the file and return null. This helps clean up the old files and keeps
+         // this directory much cleaner for us as old files aren't hanging out.
+-        if ($this->currentTime() >= $expire) {
++        if ($this->currentTime() > $expire) {
+             $this->forget($key);
+ 
+             return $this->emptyPayload();

@@ -1,0 +1,107 @@
+2026-02-12 17:27:11,701 - INFO - Creating container for hashicorp__terraform-34900...
+2026-02-12 17:27:21,972 - INFO - Container for hashicorp__terraform-34900 created: 3feaaaa5711c375ee7c94c8694c14d5f3b3fde1bbc48bd4c6ed5a2ee534252af
+2026-02-12 17:27:22,658 - INFO - Container for hashicorp__terraform-34900 started: 3feaaaa5711c375ee7c94c8694c14d5f3b3fde1bbc48bd4c6ed5a2ee534252af
+2026-02-12 17:27:22,658 - INFO - Intermediate patch for hashicorp__terraform-34900 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/hashicorp__terraform-34900/patch.diff, now applying to container...
+2026-02-12 17:27:34,908 - INFO - >>>>> Applied Patch:
+Checking patch internal/configs/configschema/marks.go...
+Applied patch internal/configs/configschema/marks.go cleanly.
+
+2026-02-12 17:27:40,748 - INFO - Git diff before:
+diff --git a/internal/configs/configschema/marks.go b/internal/configs/configschema/marks.go
+index 4a33fb1c3c..a8c58c4173 100644
+--- a/internal/configs/configschema/marks.go
++++ b/internal/configs/configschema/marks.go
+@@ -74,7 +74,20 @@ func (b *Block) ValueMarks(val cty.Value, path cty.Path) []cty.PathValueMarks {
+ 		switch blockS.Nesting {
+ 		case NestingSingle, NestingGroup:
+ 			pvm = append(pvm, blockS.Block.ValueMarks(blockV, blockPath)...)
+-		case NestingList, NestingMap, NestingSet:
++		case NestingSet:
++			// Sets are addressed in cty paths using an IndexStep where the key is the
++			// full element value. Once any nested value becomes marked (for example,
++			// due to a sensitive attribute), that element value becomes marked too and
++			// is no longer safe or stable to use as a path step key, nor to persist
++			// into state.
++			//
++			// For nested blocks with set semantics, we therefore conservatively mark
++			// the entire set value as sensitive.
++			pvm = append(pvm, cty.PathValueMarks{
++				Path:  blockPath,
++				Marks: cty.NewValueMarks(marks.Sensitive),
++			})
++		case NestingList, NestingMap:
+ 			for it := blockV.ElementIterator(); it.Next(); {
+ 				idx, blockEV := it.Element()
+ 				// Create a copy of the path, with this block instance's index
+@@ -100,6 +113,17 @@ func (o *Object) ValueMarks(val cty.Value, path cty.Path) []cty.PathValueMarks {
+ 		return pvm
+ 	}
+ 
++	if o.Nesting == NestingSet && o.ContainsSensitive() {
++		// Sets are not safe or stable to address at individual element/attribute
++		// granularity in cty.Path, because set element "indices" are the full
++		// element values. If any element contains sensitive attributes then we
++		// conservatively mark the whole set value as sensitive.
++		return []cty.PathValueMarks{{
++			Path:  path,
++			Marks: cty.NewValueMarks(marks.Sensitive),
++		}}
++	}
++
+ 	for name, attrS := range o.Attributes {
+ 		// Skip attributes which can never produce sensitive path value marks
+ 		if !attrS.Sensitive && (attrS.NestedType == nil || !attrS.NestedType.ContainsSensitive()) {
+2026-02-12 17:27:40,755 - INFO - Eval script for hashicorp__terraform-34900 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/hashicorp__terraform-34900/eval.sh; copying to container...
+2026-02-12 17:31:25,543 - INFO - Test runtime: 224.74 seconds
+2026-02-12 17:31:25,543 - INFO - Test output for hashicorp__terraform-34900 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/hashicorp__terraform-34900/test_output.txt
+2026-02-12 17:31:25,588 - INFO - Git diff after:
+diff --git a/internal/configs/configschema/marks.go b/internal/configs/configschema/marks.go
+index 4a33fb1c3c..a8c58c4173 100644
+--- a/internal/configs/configschema/marks.go
++++ b/internal/configs/configschema/marks.go
+@@ -74,7 +74,20 @@ func (b *Block) ValueMarks(val cty.Value, path cty.Path) []cty.PathValueMarks {
+ 		switch blockS.Nesting {
+ 		case NestingSingle, NestingGroup:
+ 			pvm = append(pvm, blockS.Block.ValueMarks(blockV, blockPath)...)
+-		case NestingList, NestingMap, NestingSet:
++		case NestingSet:
++			// Sets are addressed in cty paths using an IndexStep where the key is the
++			// full element value. Once any nested value becomes marked (for example,
++			// due to a sensitive attribute), that element value becomes marked too and
++			// is no longer safe or stable to use as a path step key, nor to persist
++			// into state.
++			//
++			// For nested blocks with set semantics, we therefore conservatively mark
++			// the entire set value as sensitive.
++			pvm = append(pvm, cty.PathValueMarks{
++				Path:  blockPath,
++				Marks: cty.NewValueMarks(marks.Sensitive),
++			})
++		case NestingList, NestingMap:
+ 			for it := blockV.ElementIterator(); it.Next(); {
+ 				idx, blockEV := it.Element()
+ 				// Create a copy of the path, with this block instance's index
+@@ -100,6 +113,17 @@ func (o *Object) ValueMarks(val cty.Value, path cty.Path) []cty.PathValueMarks {
+ 		return pvm
+ 	}
+ 
++	if o.Nesting == NestingSet && o.ContainsSensitive() {
++		// Sets are not safe or stable to address at individual element/attribute
++		// granularity in cty.Path, because set element "indices" are the full
++		// element values. If any element contains sensitive attributes then we
++		// conservatively mark the whole set value as sensitive.
++		return []cty.PathValueMarks{{
++			Path:  path,
++			Marks: cty.NewValueMarks(marks.Sensitive),
++		}}
++	}
++
+ 	for name, attrS := range o.Attributes {
+ 		// Skip attributes which can never produce sensitive path value marks
+ 		if !attrS.Sensitive && (attrS.NestedType == nil || !attrS.NestedType.ContainsSensitive()) {
+2026-02-12 17:31:25,588 - INFO - Grading answer for hashicorp__terraform-34900...
+2026-02-12 17:31:25,588 - INFO - report: {'hashicorp__terraform-34900': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': ['TestContext2Plan_nestedSensitiveMarks'], 'failure': ['TestContext2Apply_sensitiveNestedComputedAttributes']}, 'PASS_TO_PASS': {'success': ['TestContext2Apply_additionalSensitiveFromState', 'TestContext2Apply_sensitiveOutputPassthrough', 'TestContext2Apply_moduleOutputWithSensitiveAttrs', 'TestContext2Apply_sensitiveInputVariableValue', 'TestContext2Apply_provisionerSensitive', 'TestContext2Apply_dataSensitive', 'TestContext2Plan_noChangeDataSourceSensitiveNestedSet', 'TestContext2Plan_unmarkingSensitiveAttributeForOutput', 'TestContext2Plan_invalidSensitiveModuleOutput', 'TestContext2Plan_planDataSourceSensitiveNested', 'TestContext2Plan_preconditionSensitiveValues', 'TestContext2Plan_sensitiveInputVariableValue', 'TestContext2Plan_dataSourceSensitiveRead', 'TestContext2Plan_ignoreChangesSensitive', 'TestContext2Plan_variableCustomValidationsSensitive'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for hashicorp__terraform-34900: resolved: False
+2026-02-12 17:31:25,588 - INFO - Attempting to stop container sweb.eval.hashicorp__terraform-34900.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:31:48,582 - INFO - Attempting to remove container sweb.eval.hashicorp__terraform-34900.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:31:52,388 - INFO - Container sweb.eval.hashicorp__terraform-34900.mini-v2-final-gpt-5-2-high removed.

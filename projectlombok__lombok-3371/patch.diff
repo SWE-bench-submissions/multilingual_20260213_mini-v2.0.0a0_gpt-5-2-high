@@ -1,0 +1,46 @@
+diff --git a/src/core/lombok/javac/handlers/HandleNonNull.java b/src/core/lombok/javac/handlers/HandleNonNull.java
+index 271bedbb..4449d89d 100644
+--- a/src/core/lombok/javac/handlers/HandleNonNull.java
++++ b/src/core/lombok/javac/handlers/HandleNonNull.java
+@@ -218,25 +218,37 @@ public class HandleNonNull extends JavacAnnotationHandler<NonNull> {
+ 	
+ 	@Override public void handle(AnnotationValues<NonNull> annotation, JCAnnotation ast, JavacNode annotationNode) {
+ 		handleFlagUsage(annotationNode, ConfigurationKeys.NON_NULL_FLAG_USAGE, "@NonNull");
++		JavacNode fieldNode = null;
+ 		if (annotationNode.up().getKind() == Kind.FIELD) {
++			fieldNode = annotationNode.up();
++		} else if (annotationNode.up().getKind() == Kind.TYPE_USE) {
++			// @NonNull can be written as a type annotation, e.g. `byte @NonNull[] bytes`.
++			// For record components, we still want to generate the null-check in the (compact) canonical constructor.
++			JavacNode typeNode = annotationNode.directUp();
++			if (typeNode != null) {
++				JavacNode potentialFieldNode = typeNode.directUp();
++				if (potentialFieldNode != null && potentialFieldNode.getKind() == Kind.FIELD) fieldNode = potentialFieldNode;
++			}
++		}
++		if (fieldNode != null) {
+ 			// This is meaningless unless the field is used to generate a method (@Setter, @RequiredArgsConstructor, etc),
+ 			// but in that case those handlers will take care of it. However, we DO check if the annotation is applied to
+ 			// a primitive, because those handlers trigger on any annotation named @NonNull and we only want the warning
+ 			// behaviour on _OUR_ 'lombok.NonNull'.
+ 			
+ 			try {
+-				if (isPrimitive(((JCVariableDecl) annotationNode.up().get()).vartype)) {
++				if (isPrimitive(((JCVariableDecl) fieldNode.get()).vartype)) {
+ 					annotationNode.addWarning("@NonNull is meaningless on a primitive.");
+ 				}
+ 			} catch (Exception ignore) {}
+ 			
+-			JCVariableDecl fDecl = (JCVariableDecl) annotationNode.up().get();
++			JCVariableDecl fDecl = (JCVariableDecl) fieldNode.get();
+ 			if ((fDecl.mods.flags & RECORD) != 0) {
+ 				// well, these kinda double as parameters (of the compact constructor), so we do some work here.
+ 				
+-				List<JCMethodDecl> compactConstructors = addCompactConstructorIfNeeded(annotationNode.up().up(), annotationNode);
++				List<JCMethodDecl> compactConstructors = addCompactConstructorIfNeeded(fieldNode.up(), annotationNode);
+ 				for (JCMethodDecl ctr : compactConstructors) {
+-					addNullCheckIfNeeded(ctr, annotationNode.up(), annotationNode);
++					addNullCheckIfNeeded(ctr, fieldNode, annotationNode);
+ 				}
+ 			}
+ 			return;

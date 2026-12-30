@@ -1,0 +1,79 @@
+diff --git a/binding/multipart_form_mapping.go b/binding/multipart_form_mapping.go
+index 4ebe832..b035716 100644
+--- a/binding/multipart_form_mapping.go
++++ b/binding/multipart_form_mapping.go
+@@ -21,10 +21,28 @@ var (
+ 
+ 	// ErrMultiFileHeaderLenInvalid array for []*multipart.FileHeader len invalid
+ 	ErrMultiFileHeaderLenInvalid = errors.New("unsupported len of array for []*multipart.FileHeader")
++
++	multipartFileHeaderType = reflect.TypeOf(multipart.FileHeader{})
+ )
+ 
+ // TrySet tries to set a value by the multipart request with the binding a form file
+ func (r *multipartRequest) TrySet(value reflect.Value, field reflect.StructField, key string, opt setOptions) (bool, error) {
++	// multipart.FileHeader is a special case.
++	//
++	// When browsers send a multipart field for a file input without selecting a file,
++	// the part can be represented with filename="". In this case net/http may expose
++	// it as a regular form value (MultipartForm.Value) rather than MultipartForm.File.
++	//
++	// Treating such an empty value as JSON (the default behavior for struct fields)
++	// results in an error like: "unexpected end of JSON input".
++	if isMultipartFileHeaderValue(value) {
++		files := filterEmptyMultipartFiles(r.MultipartForm.File[key])
++		if len(files) == 0 {
++			return false, nil
++		}
++		return setByMultipartFormFile(value, field, files)
++	}
++
+ 	if files := r.MultipartForm.File[key]; len(files) != 0 {
+ 		return setByMultipartFormFile(value, field, files)
+ 	}
+@@ -32,6 +50,45 @@ func (r *multipartRequest) TrySet(value reflect.Value, field reflect.StructField
+ 	return setByForm(value, field, r.MultipartForm.Value, key, opt)
+ }
+ 
++func isMultipartFileHeaderValue(value reflect.Value) bool {
++	t := value.Type()
++	for t.Kind() == reflect.Ptr {
++		t = t.Elem()
++	}
++
++	if t == multipartFileHeaderType {
++		return true
++	}
++
++	switch t.Kind() {
++	case reflect.Slice, reflect.Array:
++		et := t.Elem()
++		for et.Kind() == reflect.Ptr {
++			et = et.Elem()
++		}
++		return et == multipartFileHeaderType
++	default:
++		return false
++	}
++}
++
++func filterEmptyMultipartFiles(files []*multipart.FileHeader) []*multipart.FileHeader {
++	if len(files) == 0 {
++		return files
++	}
++
++	n := 0
++	for i := range files {
++		fh := files[i]
++		if fh == nil || fh.Filename == "" {
++			continue
++		}
++		files[n] = fh
++		n++
++	}
++	return files[:n]
++}
++
+ func setByMultipartFormFile(value reflect.Value, field reflect.StructField, files []*multipart.FileHeader) (isSet bool, err error) {
+ 	switch value.Kind() {
+ 	case reflect.Ptr:

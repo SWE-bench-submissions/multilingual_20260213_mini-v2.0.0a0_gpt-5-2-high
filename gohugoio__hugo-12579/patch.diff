@@ -1,0 +1,50 @@
+diff --git a/resources/page/pagegroup.go b/resources/page/pagegroup.go
+index 7129fae17..229d281fd 100644
+--- a/resources/page/pagegroup.go
++++ b/resources/page/pagegroup.go
+@@ -192,20 +192,36 @@ func (p Pages) GroupByParam(key string, order ...string) (PagesGroup, error) {
+ 		direction = "desc"
+ 	}
+ 
+-	var tmp reflect.Value
+-	var keyt reflect.Type
++	var (
++		tmp           reflect.Value
++		keyt          reflect.Type
++		foundAnyParam bool
++	)
+ 	for _, e := range p {
+ 		param := resource.GetParamToLower(e, key)
+-		if param != nil {
+-			if _, ok := param.([]string); !ok {
+-				keyt = reflect.TypeOf(param)
+-				tmp = reflect.MakeMap(reflect.MapOf(keyt, pagesType))
+-				break
+-			}
++		if param == nil {
++			continue
+ 		}
++
++		foundAnyParam = true
++		keyt = reflect.TypeOf(param)
++
++		// Param values are used as map keys, so they must be comparable.
++		// Note that Hugo params may be slices or maps.
++		if !keyt.Comparable() {
++			continue
++		}
++
++		tmp = reflect.MakeMap(reflect.MapOf(keyt, pagesType))
++		break
+ 	}
+ 	if !tmp.IsValid() {
+-		return nil, errors.New("there is no such param")
++		if !foundAnyParam {
++			// No pages has the given param; return nil to make this construct safe:
++			// {{ range site.Pages.GroupByParam "foo" }} ... {{ end }}
++			return nil, nil
++		}
++		return nil, fmt.Errorf("cannot group by param %q: param values must be a comparable scalar", key)
+ 	}
+ 
+ 	for _, e := range p {

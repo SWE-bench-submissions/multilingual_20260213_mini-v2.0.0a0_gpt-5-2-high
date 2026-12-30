@@ -1,0 +1,61 @@
+diff --git a/caddyconfig/caddyfile/lexer.go b/caddyconfig/caddyfile/lexer.go
+index 47aaa031..8b5d840b 100644
+--- a/caddyconfig/caddyfile/lexer.go
++++ b/caddyconfig/caddyfile/lexer.go
+@@ -138,29 +138,36 @@ func (l *lexer) next() (bool, error) {
+ 
+ 		// detect whether we have the start of a heredoc
+ 		if !inHeredoc && !heredocEscaped && len(val) > 1 && string(val[:2]) == "<<" {
+-			if ch == '<' {
+-				return false, fmt.Errorf("too many '<' for heredoc on line #%d; only use two, for example <<END", l.line)
+-			}
+-			if ch == '\r' {
+-				continue
+-			}
+-			// after hitting a newline, we know that the heredoc marker
+-			// is the characters after the two << and the newline.
+-			// we reset the val because the heredoc is syntax we don't
+-			// want to keep.
+-			if ch == '\n' {
+-				heredocMarker = string(val[2:])
+-				if !heredocMarkerRegexp.Match([]byte(heredocMarker)) {
+-					return false, fmt.Errorf("heredoc marker on line #%d must contain only alpha-numeric characters, dashes and underscores; got '%s'", l.line, heredocMarker)
++			// If whitespace immediately follows "<<", treat it as a literal token
++			// rather than heredoc syntax. This allows using << as a normal
++			// argument value (e.g. templates between << >>).
++			if len(val) == 2 && unicode.IsSpace(ch) {
++				// fall through to normal token/whitespace handling
++			} else {
++				if ch == '<' {
++					return false, fmt.Errorf("too many '<' for heredoc on line #%d; only use two, for example <<END", l.line)
+ 				}
+-
+-				inHeredoc = true
+-				l.skippedLines++
+-				val = nil
++				if ch == '\r' {
++					continue
++				}
++				// after hitting a newline, we know that the heredoc marker
++				// is the characters after the two << and the newline.
++				// we reset the val because the heredoc is syntax we don't
++				// want to keep.
++				if ch == '\n' {
++					heredocMarker = string(val[2:])
++					if !heredocMarkerRegexp.Match([]byte(heredocMarker)) {
++						return false, fmt.Errorf("heredoc marker on line #%d must contain only alpha-numeric characters, dashes and underscores; got '%s'", l.line, heredocMarker)
++					}
++
++					inHeredoc = true
++					l.skippedLines++
++					val = nil
++					continue
++				}
++				val = append(val, ch)
+ 				continue
+ 			}
+-			val = append(val, ch)
+-			continue
+ 		}
+ 
+ 		// if we're in a heredoc, all characters are read as-is

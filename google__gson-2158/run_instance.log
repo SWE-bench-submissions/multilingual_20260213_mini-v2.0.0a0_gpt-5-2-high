@@ -1,0 +1,393 @@
+2026-02-12 17:25:45,884 - INFO - Creating container for google__gson-2158...
+2026-02-12 17:25:58,208 - INFO - Container for google__gson-2158 created: 901db4405a6867ab9165bccb3c75d0914653c74ed28669b722310bdb3f36a188
+2026-02-12 17:26:04,806 - INFO - Container for google__gson-2158 started: 901db4405a6867ab9165bccb3c75d0914653c74ed28669b722310bdb3f36a188
+2026-02-12 17:26:04,806 - INFO - Intermediate patch for google__gson-2158 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/google__gson-2158/patch.diff, now applying to container...
+2026-02-12 17:26:16,816 - INFO - >>>>> Applied Patch:
+Checking patch gson/src/main/java/com/google/gson/Gson.java...
+Checking patch gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java...
+Applied patch gson/src/main/java/com/google/gson/Gson.java cleanly.
+Applied patch gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java cleanly.
+
+2026-02-12 17:26:17,040 - INFO - Git diff before:
+diff --git a/gson/src/main/java/com/google/gson/Gson.java b/gson/src/main/java/com/google/gson/Gson.java
+index afdfc31f..3968a2cf 100644
+--- a/gson/src/main/java/com/google/gson/Gson.java
++++ b/gson/src/main/java/com/google/gson/Gson.java
+@@ -406,7 +406,7 @@ public final class Gson {
+         }
+         double doubleValue = value.doubleValue();
+         checkValidFloatingPoint(doubleValue);
+-        out.value(value);
++        out.value(doubleValue);
+       }
+     };
+   }
+@@ -430,7 +430,7 @@ public final class Gson {
+         }
+         float floatValue = value.floatValue();
+         checkValidFloatingPoint(floatValue);
+-        out.value(value);
++        out.value(floatValue);
+       }
+     };
+   }
+diff --git a/gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java b/gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java
+index 84723b17..9fb35118 100644
+--- a/gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java
++++ b/gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java
+@@ -59,6 +59,7 @@ import java.util.UUID;
+ import java.util.concurrent.atomic.AtomicBoolean;
+ import java.util.concurrent.atomic.AtomicInteger;
+ import java.util.concurrent.atomic.AtomicIntegerArray;
++import java.util.concurrent.atomic.AtomicLong;
+ 
+ /**
+  * Type adapters for basic types.
+@@ -68,6 +69,74 @@ public final class TypeAdapters {
+     throw new UnsupportedOperationException();
+   }
+ 
++  private static long checkedIntegralValue(Number value, long minValue, long maxValue, String targetType) {
++    // Gson's primitive number adapters are TypeAdapter<Number>; when they are used through the
++    // non-typesafe Gson.toJson(Object, Type) API, the provided Number might not match the
++    // requested target type. Perform an exact conversion (or fail) instead of writing the
++    // Number's toString() representation directly.
++
++    if (value instanceof Byte
++        || value instanceof Short
++        || value instanceof Integer
++        || value instanceof Long
++        || value instanceof AtomicInteger
++        || value instanceof AtomicLong) {
++      long longValue = value.longValue();
++      if (longValue < minValue || longValue > maxValue) {
++        throw new IllegalArgumentException("Lossy conversion from " + value + " to " + targetType);
++      }
++      return longValue;
++    }
++
++    if (value instanceof BigInteger) {
++      BigInteger bigInteger = (BigInteger) value;
++      if (bigInteger.compareTo(BigInteger.valueOf(minValue)) < 0
++          || bigInteger.compareTo(BigInteger.valueOf(maxValue)) > 0) {
++        throw new IllegalArgumentException("Lossy conversion from " + value + " to " + targetType);
++      }
++      return bigInteger.longValue();
++    }
++
++    if (value instanceof BigDecimal) {
++      long longValue;
++      try {
++        longValue = ((BigDecimal) value).longValueExact();
++      } catch (ArithmeticException e) {
++        throw new IllegalArgumentException("Lossy conversion from " + value + " to " + targetType, e);
++      }
++      if (longValue < minValue || longValue > maxValue) {
++        throw new IllegalArgumentException("Lossy conversion from " + value + " to " + targetType);
++      }
++      return longValue;
++    }
++
++    if (value instanceof Float || value instanceof Double) {
++      double doubleValue = value.doubleValue();
++      if (Double.isNaN(doubleValue) || Double.isInfinite(doubleValue)) {
++        throw new IllegalArgumentException("Lossy conversion from " + value + " to " + targetType);
++      }
++      long longValue = (long) doubleValue;
++      // Check that the number was an exact integer and within the long range.
++      if ((double) longValue != doubleValue || longValue < minValue || longValue > maxValue) {
++        throw new IllegalArgumentException("Lossy conversion from " + value + " to " + targetType);
++      }
++      return longValue;
++    }
++
++    // Fallback for unknown Number implementations: parse their string representation.
++    String stringValue = value.toString();
++    try {
++      long longValue = new BigDecimal(stringValue).longValueExact();
++      if (longValue < minValue || longValue > maxValue) {
++        throw new IllegalArgumentException("Lossy conversion from " + value + " to " + targetType);
++      }
++      return longValue;
++    } catch (RuntimeException e) {
++      throw new IllegalArgumentException("Lossy conversion from " + value + " to " + targetType, e);
++    }
++  }
++
++
+   @SuppressWarnings("rawtypes")
+   public static final TypeAdapter<Class> CLASS = new TypeAdapter<Class>() {
+     @Override
+@@ -194,7 +263,11 @@ public final class TypeAdapters {
+     }
+     @Override
+     public void write(JsonWriter out, Number value) throws IOException {
+-      out.value(value);
++      if (value == null) {
++        out.nullValue();
++        return;
++      }
++      out.value(checkedIntegralValue(value, Byte.MIN_VALUE, 255, "byte"));
+     }
+   };
+ 
+@@ -223,7 +296,11 @@ public final class TypeAdapters {
+     }
+     @Override
+     public void write(JsonWriter out, Number value) throws IOException {
+-      out.value(value);
++      if (value == null) {
++        out.nullValue();
++        return;
++      }
++      out.value(checkedIntegralValue(value, Short.MIN_VALUE, 65535, "short"));
+     }
+   };
+ 
+@@ -245,7 +322,11 @@ public final class TypeAdapters {
+     }
+     @Override
+     public void write(JsonWriter out, Number value) throws IOException {
+-      out.value(value);
++      if (value == null) {
++        out.nullValue();
++        return;
++      }
++      out.value(checkedIntegralValue(value, Integer.MIN_VALUE, Integer.MAX_VALUE, "int"));
+     }
+   };
+   public static final TypeAdapterFactory INTEGER_FACTORY
+@@ -323,7 +404,11 @@ public final class TypeAdapters {
+     }
+     @Override
+     public void write(JsonWriter out, Number value) throws IOException {
+-      out.value(value);
++      if (value == null) {
++        out.nullValue();
++        return;
++      }
++      out.value(checkedIntegralValue(value, Long.MIN_VALUE, Long.MAX_VALUE, "long"));
+     }
+   };
+ 
+@@ -338,7 +423,11 @@ public final class TypeAdapters {
+     }
+     @Override
+     public void write(JsonWriter out, Number value) throws IOException {
+-      out.value(value);
++      if (value == null) {
++        out.nullValue();
++        return;
++      }
++      out.value(value.floatValue());
+     }
+   };
+ 
+@@ -353,7 +442,11 @@ public final class TypeAdapters {
+     }
+     @Override
+     public void write(JsonWriter out, Number value) throws IOException {
+-      out.value(value);
++      if (value == null) {
++        out.nullValue();
++        return;
++      }
++      out.value(value.doubleValue());
+     }
+   };
+2026-02-12 17:26:17,040 - INFO - Eval script for google__gson-2158 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/google__gson-2158/eval.sh; copying to container...
+2026-02-12 17:34:56,224 - INFO - Test runtime: 519.14 seconds
+2026-02-12 17:34:56,225 - INFO - Test output for google__gson-2158 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/google__gson-2158/test_output.txt
+2026-02-12 17:34:56,262 - INFO - Git diff after:
+diff --git a/gson/src/main/java/com/google/gson/Gson.java b/gson/src/main/java/com/google/gson/Gson.java
+index afdfc31f..3968a2cf 100644
+--- a/gson/src/main/java/com/google/gson/Gson.java
++++ b/gson/src/main/java/com/google/gson/Gson.java
+@@ -406,7 +406,7 @@ public final class Gson {
+         }
+         double doubleValue = value.doubleValue();
+         checkValidFloatingPoint(doubleValue);
+-        out.value(value);
++        out.value(doubleValue);
+       }
+     };
+   }
+@@ -430,7 +430,7 @@ public final class Gson {
+         }
+         float floatValue = value.floatValue();
+         checkValidFloatingPoint(floatValue);
+-        out.value(value);
++        out.value(floatValue);
+       }
+     };
+   }
+diff --git a/gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java b/gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java
+index 84723b17..9fb35118 100644
+--- a/gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java
++++ b/gson/src/main/java/com/google/gson/internal/bind/TypeAdapters.java
+@@ -59,6 +59,7 @@ import java.util.UUID;
+ import java.util.concurrent.atomic.AtomicBoolean;
+ import java.util.concurrent.atomic.AtomicInteger;
+ import java.util.concurrent.atomic.AtomicIntegerArray;
++import java.util.concurrent.atomic.AtomicLong;
+ 
+ /**
+  * Type adapters for basic types.
+@@ -68,6 +69,74 @@ public final class TypeAdapters {
+     throw new UnsupportedOperationException();
+   }
+ 
++  private static long checkedIntegralValue(Number value, long minValue, long maxValue, String targetType) {
++    // Gson's primitive number adapters are TypeAdapter<Number>; when they are used through the
++    // non-typesafe Gson.toJson(Object, Type) API, the provided Number might not match the
++    // requested target type. Perform an exact conversion (or fail) instead of writing the
++    // Number's toString() representation directly.
++
++    if (value instanceof Byte
++        || value instanceof Short
++        || value instanceof Integer
++        || value instanceof Long
++        || value instanceof AtomicInteger
++        || value instanceof AtomicLong) {
++      long longValue = value.longValue();
++      if (longValue < minValue || longValue > maxValue) {
++        throw new IllegalArgumentException("Lossy conversion from " + value + " to " + targetType);
++      }
++      return longValue;
++    }
++
++    if (value instanceof BigInteger) {
++      BigInteger bigInteger = (BigInteger) value;
++      if (bigInteger.compareTo(BigInteger.valueOf(minValue)) < 0
++          || bigInteger.compareTo(BigInteger.valueOf(maxValue)) > 0) {
++        throw new IllegalArgumentException("Lossy conversion from " + value + " to " + targetType);
++      }
++      return bigInteger.longValue();
++    }
++
++    if (value instanceof BigDecimal) {
++      long longValue;
++      try {
++        longValue = ((BigDecimal) value).longValueExact();
++      } catch (ArithmeticException e) {
++        throw new IllegalArgumentException("Lossy conversion from " + value + " to " + targetType, e);
++      }
++      if (longValue < minValue || longValue > maxValue) {
++        throw new IllegalArgumentException("Lossy conversion from " + value + " to " + targetType);
++      }
++      return longValue;
++    }
++
++    if (value instanceof Float || value instanceof Double) {
++      double doubleValue = value.doubleValue();
++      if (Double.isNaN(doubleValue) || Double.isInfinite(doubleValue)) {
++        throw new IllegalArgumentException("Lossy conversion from " + value + " to " + targetType);
++      }
++      long longValue = (long) doubleValue;
++      // Check that the number was an exact integer and within the long range.
++      if ((double) longValue != doubleValue || longValue < minValue || longValue > maxValue) {
++        throw new IllegalArgumentException("Lossy conversion from " + value + " to " + targetType);
++      }
++      return longValue;
++    }
++
++    // Fallback for unknown Number implementations: parse their string representation.
++    String stringValue = value.toString();
++    try {
++      long longValue = new BigDecimal(stringValue).longValueExact();
++      if (longValue < minValue || longValue > maxValue) {
++        throw new IllegalArgumentException("Lossy conversion from " + value + " to " + targetType);
++      }
++      return longValue;
++    } catch (RuntimeException e) {
++      throw new IllegalArgumentException("Lossy conversion from " + value + " to " + targetType, e);
++    }
++  }
++
++
+   @SuppressWarnings("rawtypes")
+   public static final TypeAdapter<Class> CLASS = new TypeAdapter<Class>() {
+     @Override
+@@ -194,7 +263,11 @@ public final class TypeAdapters {
+     }
+     @Override
+     public void write(JsonWriter out, Number value) throws IOException {
+-      out.value(value);
++      if (value == null) {
++        out.nullValue();
++        return;
++      }
++      out.value(checkedIntegralValue(value, Byte.MIN_VALUE, 255, "byte"));
+     }
+   };
+ 
+@@ -223,7 +296,11 @@ public final class TypeAdapters {
+     }
+     @Override
+     public void write(JsonWriter out, Number value) throws IOException {
+-      out.value(value);
++      if (value == null) {
++        out.nullValue();
++        return;
++      }
++      out.value(checkedIntegralValue(value, Short.MIN_VALUE, 65535, "short"));
+     }
+   };
+ 
+@@ -245,7 +322,11 @@ public final class TypeAdapters {
+     }
+     @Override
+     public void write(JsonWriter out, Number value) throws IOException {
+-      out.value(value);
++      if (value == null) {
++        out.nullValue();
++        return;
++      }
++      out.value(checkedIntegralValue(value, Integer.MIN_VALUE, Integer.MAX_VALUE, "int"));
+     }
+   };
+   public static final TypeAdapterFactory INTEGER_FACTORY
+@@ -323,7 +404,11 @@ public final class TypeAdapters {
+     }
+     @Override
+     public void write(JsonWriter out, Number value) throws IOException {
+-      out.value(value);
++      if (value == null) {
++        out.nullValue();
++        return;
++      }
++      out.value(checkedIntegralValue(value, Long.MIN_VALUE, Long.MAX_VALUE, "long"));
+     }
+   };
+ 
+@@ -338,7 +423,11 @@ public final class TypeAdapters {
+     }
+     @Override
+     public void write(JsonWriter out, Number value) throws IOException {
+-      out.value(value);
++      if (value == null) {
++        out.nullValue();
++        return;
++      }
++      out.value(value.floatValue());
+     }
+   };
+ 
+@@ -353,7 +442,11 @@ public final class TypeAdapters {
+     }
+     @Override
+     public void write(JsonWriter out, Number value) throws IOException {
+-      out.value(value);
++      if (value == null) {
++        out.nullValue();
++        return;
++      }
++      out.value(value.doubleValue());
+     }
+   };
+2026-02-12 17:34:56,262 - INFO - Grading answer for google__gson-2158...
+2026-02-12 17:34:56,263 - INFO - report: {'google__gson-2158': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': ['com.google.gson.functional.PrimitiveTest#testFloatSerialization', 'com.google.gson.functional.PrimitiveTest#testDoubleSerialization'], 'failure': ['com.google.gson.functional.PrimitiveTest#testByteSerialization', 'com.google.gson.functional.PrimitiveTest#testShortSerialization', 'com.google.gson.functional.PrimitiveTest#testIntSerialization', 'com.google.gson.functional.PrimitiveTest#testLongSerialization']}, 'PASS_TO_PASS': {'success': ['com.google.gson.functional.PrimitiveTest#testPrimitiveIntegerAutoboxedSerialization', 'com.google.gson.functional.PrimitiveTest#testPrimitiveIntegerAutoboxedInASingleElementArraySerialization', 'com.google.gson.functional.PrimitiveTest#testReallyLongValuesSerialization', 'com.google.gson.functional.PrimitiveTest#testPrimitiveLongAutoboxedSerialization'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for google__gson-2158: resolved: False
+2026-02-12 17:34:56,263 - INFO - Attempting to stop container sweb.eval.google__gson-2158.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:35:13,925 - INFO - Attempting to remove container sweb.eval.google__gson-2158.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:35:15,177 - INFO - Container sweb.eval.google__gson-2158.mini-v2-final-gpt-5-2-high removed.

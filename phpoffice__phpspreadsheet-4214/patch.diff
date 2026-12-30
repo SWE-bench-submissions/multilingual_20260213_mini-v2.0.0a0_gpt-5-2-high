@@ -1,0 +1,68 @@
+diff --git a/src/PhpSpreadsheet/Calculation/MathTrig/Round.php b/src/PhpSpreadsheet/Calculation/MathTrig/Round.php
+index d2aa1c0b1..ca369eae2 100644
+--- a/src/PhpSpreadsheet/Calculation/MathTrig/Round.php
++++ b/src/PhpSpreadsheet/Calculation/MathTrig/Round.php
+@@ -67,22 +67,17 @@ class Round
+             return 0.0;
+         }
+ 
+-        $digitsPlus1 = $digits + 1;
++        // Rounding a number "up" in Excel means rounding away from zero.
++        // We achieve this by shifting by half of the requested precision, then using PHP's round.
++        //
++        // Avoid formatting/rounding the intermediate result; doing so can change values (e.g. 249.501 -> 249.5)
++        // and lead to incorrect results.
++        $adjustment = 0.5 * 0.1 ** $digits;
+         if ($number < 0.0) {
+-            if ($digitsPlus1 < 0) {
+-                return round($number - 0.5 * 0.1 ** $digits, $digits, PHP_ROUND_HALF_DOWN);
+-            }
+-            $result = sprintf("%.{$digitsPlus1}F", $number - 0.5 * 0.1 ** $digits);
+-
+-            return round((float) $result, $digits, PHP_ROUND_HALF_DOWN);
+-        }
+-
+-        if ($digitsPlus1 < 0) {
+-            return round($number + 0.5 * 0.1 ** $digits, $digits, PHP_ROUND_HALF_DOWN);
++            $adjustment = -$adjustment;
+         }
+-        $result = sprintf("%.{$digitsPlus1}F", $number + 0.5 * 0.1 ** $digits);
+ 
+-        return round((float) $result, $digits, PHP_ROUND_HALF_DOWN);
++        return round($number + $adjustment, $digits, PHP_ROUND_HALF_DOWN);
+     }
+ 
+     /**
+@@ -114,23 +109,17 @@ class Round
+             return 0.0;
+         }
+ 
+-        $digitsPlus1 = $digits + 1;
+-        if ($number < 0.0) {
+-            if ($digitsPlus1 < 0) {
+-                return round($number + 0.5 * 0.1 ** $digits, $digits, PHP_ROUND_HALF_UP);
+-            }
+-            $result = sprintf("%.{$digitsPlus1}F", $number + 0.5 * 0.1 ** $digits);
+-
+-            return round((float) $result, $digits, PHP_ROUND_HALF_UP);
+-        }
+-
+-        if ($digitsPlus1 < 0) {
+-            return round($number - 0.5 * 0.1 ** $digits, $digits, PHP_ROUND_HALF_UP);
++        // Rounding a number "down" in Excel means rounding toward zero.
++        // We achieve this by shifting by half of the requested precision, then using PHP's round.
++        //
++        // Avoid formatting/rounding the intermediate result; doing so can change values (e.g. 249.4975 -> 249.5)
++        // and lead to incorrect results.
++        $adjustment = 0.5 * 0.1 ** $digits;
++        if ($number >= 0.0) {
++            $adjustment = -$adjustment;
+         }
+ 
+-        $result = sprintf("%.{$digitsPlus1}F", $number - 0.5 * 0.1 ** $digits);
+-
+-        return round((float) $result, $digits, PHP_ROUND_HALF_UP);
++        return round($number + $adjustment, $digits, PHP_ROUND_HALF_UP);
+     }
+ 
+     /**

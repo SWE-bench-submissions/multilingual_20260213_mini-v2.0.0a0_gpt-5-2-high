@@ -1,0 +1,301 @@
+2026-02-12 17:40:19,515 - INFO - Creating container for preactjs__preact-4436...
+2026-02-12 17:40:30,214 - INFO - Container for preactjs__preact-4436 created: b5f7cc0bf313e47e66431ff45338f262c7c499db78d4376703d37d04a637a1a2
+2026-02-12 17:40:36,514 - INFO - Container for preactjs__preact-4436 started: b5f7cc0bf313e47e66431ff45338f262c7c499db78d4376703d37d04a637a1a2
+2026-02-12 17:40:36,514 - INFO - Intermediate patch for preactjs__preact-4436 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/preactjs__preact-4436/patch.diff, now applying to container...
+2026-02-12 17:40:44,421 - INFO - >>>>> Applied Patch:
+Checking patch src/create-element.js...
+Checking patch src/diff/children.js...
+Checking patch src/diff/index.js...
+Checking patch src/index.d.ts...
+Checking patch src/internal.d.ts...
+Applied patch src/create-element.js cleanly.
+Applied patch src/diff/children.js cleanly.
+Applied patch src/diff/index.js cleanly.
+Applied patch src/index.d.ts cleanly.
+Applied patch src/internal.d.ts cleanly.
+
+2026-02-12 17:40:44,630 - INFO - Git diff before:
+diff --git a/src/create-element.js b/src/create-element.js
+index 66898b22..b163d292 100644
+--- a/src/create-element.js
++++ b/src/create-element.js
+@@ -62,6 +62,7 @@ export function createVNode(type, props, key, ref, original) {
+ 		props,
+ 		key,
+ 		ref,
++		_refCleanup: null,
+ 		_children: null,
+ 		_parent: null,
+ 		_depth: 0,
+diff --git a/src/diff/children.js b/src/diff/children.js
+index 1e44c5ca..c534dfa8 100644
+--- a/src/diff/children.js
++++ b/src/diff/children.js
+@@ -97,15 +97,17 @@ export function diffChildren(
+ 
+ 		// Adjust DOM nodes
+ 		newDom = childVNode._dom;
+-		if (childVNode.ref && oldVNode.ref != childVNode.ref) {
++		if (oldVNode.ref != childVNode.ref) {
+ 			if (oldVNode.ref) {
+-				applyRef(oldVNode.ref, null, childVNode);
++				applyRef(oldVNode.ref, null, oldVNode);
++			}
++			if (childVNode.ref) {
++				refQueue.push(
++					childVNode.ref,
++					childVNode._component || newDom,
++					childVNode
++				);
+ 			}
+-			refQueue.push(
+-				childVNode.ref,
+-				childVNode._component || newDom,
+-				childVNode
+-			);
+ 		}
+ 
+ 		if (firstChildDom == null && newDom != null) {
+diff --git a/src/diff/index.js b/src/diff/index.js
+index 34d38028..2a3dd63c 100644
+--- a/src/diff/index.js
++++ b/src/diff/index.js
+@@ -56,6 +56,11 @@ export function diff(
+ 		excessDomChildren = [oldDom];
+ 	}
+ 
++	// Preserve callback ref cleanup functions across renders when the ref is unchanged
++	if (newVNode.ref == oldVNode.ref) {
++		newVNode._refCleanup = oldVNode._refCleanup || null;
++	}
++
+ 	if ((tmp = options._diff)) tmp(newVNode);
+ 
+ 	outer: if (typeof newType == 'function') {
+@@ -560,8 +565,25 @@ function diffElementNodes(
+  */
+ export function applyRef(ref, value, vnode) {
+ 	try {
+-		if (typeof ref == 'function') ref(value);
+-		else ref.current = value;
++		if (typeof ref == 'function') {
++			// If the ref callback previously returned a cleanup function, invoke it
++			// before updating/clearing the ref.
++			const cleanup = vnode._refCleanup;
++			if (cleanup) {
++				vnode._refCleanup = null;
++				cleanup();
++			}
++
++			if (value != null) {
++				const nextCleanup = ref(value);
++				vnode._refCleanup = typeof nextCleanup == 'function' ? nextCleanup : null;
++			} else if (!cleanup) {
++				// Backwards compat: only call the ref with null if no cleanup function was returned
++				ref(null);
++			}
++		} else {
++			ref.current = value;
++		}
+ 	} catch (e) {
+ 		options._catchError(e, vnode);
+ 	}
+@@ -580,7 +602,7 @@ export function unmount(vnode, parentVNode, skipRemove) {
+ 
+ 	if ((r = vnode.ref)) {
+ 		if (!r.current || r.current === vnode._dom) {
+-			applyRef(r, null, parentVNode);
++			applyRef(r, null, vnode);
+ 		}
+ 	}
+ 
+@@ -614,7 +636,7 @@ export function unmount(vnode, parentVNode, skipRemove) {
+ 
+ 	// Must be set to `undefined` to properly clean up `_nextDom`
+ 	// for which `null` is a valid value. See comment in `create-element.js`
+-	vnode._component = vnode._parent = vnode._dom = vnode._nextDom = undefined;
++	vnode._component = vnode._parent = vnode._dom = vnode._nextDom = vnode._refCleanup = undefined;
+ }
+ 
+ /** The `.render()` method for a PFC backing instance. */
+diff --git a/src/index.d.ts b/src/index.d.ts
+index 269e242b..721f4153 100644
+--- a/src/index.d.ts
++++ b/src/index.d.ts
+@@ -38,7 +38,7 @@ export interface VNode<P = {}> {
+ export type Key = string | number | any;
+ 
+ export type RefObject<T> = { current: T | null };
+-export type RefCallback<T> = (instance: T | null) => void;
++export type RefCallback<T> = (instance: T | null) => void | (() => void);
+ export type Ref<T> = RefObject<T> | RefCallback<T> | null;
+ 
+ export type ComponentChild =
+diff --git a/src/internal.d.ts b/src/internal.d.ts
+index ab03abc6..53723f73 100644
+--- a/src/internal.d.ts
++++ b/src/internal.d.ts
+@@ -126,7 +126,7 @@ declare global {
+ 	// We use the `current` property to differentiate between the two kinds of Refs so
+ 	// internally we'll define `current` on both to make TypeScript happy
+ 	type RefObject<T> = { current: T | null };
+-	type RefCallback<T> = { (instance: T | null): void; current: undefined };
++	type RefCallback<T> = { (instance: T | null): void | (() => void); current: undefined };
+ 	type Ref<T> = RefObject<T> | RefCallback<T>;
+ 
+ 	export interface VNode<P = {}> extends preact.VNode<P> {
+@@ -135,6 +135,7 @@ declare global {
+ 		type: (string & { defaultProps: undefined }) | ComponentType<P>;
+ 		props: P & { children: ComponentChildren };
+ 		ref?: Ref<any> | null;
++		_refCleanup: (() => void) | null;
+ 		_children: Array<VNode<any>> | null;
+ 		_parent: VNode | null;
+ 		_depth: number | null;
+2026-02-12 17:40:44,630 - INFO - Eval script for preactjs__preact-4436 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/preactjs__preact-4436/eval.sh; copying to container...
+2026-02-12 17:40:56,762 - INFO - Test runtime: 11.91 seconds
+2026-02-12 17:40:56,763 - INFO - Test output for preactjs__preact-4436 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/preactjs__preact-4436/test_output.txt
+2026-02-12 17:40:56,794 - INFO - Git diff after:
+diff --git a/src/create-element.js b/src/create-element.js
+index 66898b22..b163d292 100644
+--- a/src/create-element.js
++++ b/src/create-element.js
+@@ -62,6 +62,7 @@ export function createVNode(type, props, key, ref, original) {
+ 		props,
+ 		key,
+ 		ref,
++		_refCleanup: null,
+ 		_children: null,
+ 		_parent: null,
+ 		_depth: 0,
+diff --git a/src/diff/children.js b/src/diff/children.js
+index 1e44c5ca..c534dfa8 100644
+--- a/src/diff/children.js
++++ b/src/diff/children.js
+@@ -97,15 +97,17 @@ export function diffChildren(
+ 
+ 		// Adjust DOM nodes
+ 		newDom = childVNode._dom;
+-		if (childVNode.ref && oldVNode.ref != childVNode.ref) {
++		if (oldVNode.ref != childVNode.ref) {
+ 			if (oldVNode.ref) {
+-				applyRef(oldVNode.ref, null, childVNode);
++				applyRef(oldVNode.ref, null, oldVNode);
++			}
++			if (childVNode.ref) {
++				refQueue.push(
++					childVNode.ref,
++					childVNode._component || newDom,
++					childVNode
++				);
+ 			}
+-			refQueue.push(
+-				childVNode.ref,
+-				childVNode._component || newDom,
+-				childVNode
+-			);
+ 		}
+ 
+ 		if (firstChildDom == null && newDom != null) {
+diff --git a/src/diff/index.js b/src/diff/index.js
+index 34d38028..2a3dd63c 100644
+--- a/src/diff/index.js
++++ b/src/diff/index.js
+@@ -56,6 +56,11 @@ export function diff(
+ 		excessDomChildren = [oldDom];
+ 	}
+ 
++	// Preserve callback ref cleanup functions across renders when the ref is unchanged
++	if (newVNode.ref == oldVNode.ref) {
++		newVNode._refCleanup = oldVNode._refCleanup || null;
++	}
++
+ 	if ((tmp = options._diff)) tmp(newVNode);
+ 
+ 	outer: if (typeof newType == 'function') {
+@@ -560,8 +565,25 @@ function diffElementNodes(
+  */
+ export function applyRef(ref, value, vnode) {
+ 	try {
+-		if (typeof ref == 'function') ref(value);
+-		else ref.current = value;
++		if (typeof ref == 'function') {
++			// If the ref callback previously returned a cleanup function, invoke it
++			// before updating/clearing the ref.
++			const cleanup = vnode._refCleanup;
++			if (cleanup) {
++				vnode._refCleanup = null;
++				cleanup();
++			}
++
++			if (value != null) {
++				const nextCleanup = ref(value);
++				vnode._refCleanup = typeof nextCleanup == 'function' ? nextCleanup : null;
++			} else if (!cleanup) {
++				// Backwards compat: only call the ref with null if no cleanup function was returned
++				ref(null);
++			}
++		} else {
++			ref.current = value;
++		}
+ 	} catch (e) {
+ 		options._catchError(e, vnode);
+ 	}
+@@ -580,7 +602,7 @@ export function unmount(vnode, parentVNode, skipRemove) {
+ 
+ 	if ((r = vnode.ref)) {
+ 		if (!r.current || r.current === vnode._dom) {
+-			applyRef(r, null, parentVNode);
++			applyRef(r, null, vnode);
+ 		}
+ 	}
+ 
+@@ -614,7 +636,7 @@ export function unmount(vnode, parentVNode, skipRemove) {
+ 
+ 	// Must be set to `undefined` to properly clean up `_nextDom`
+ 	// for which `null` is a valid value. See comment in `create-element.js`
+-	vnode._component = vnode._parent = vnode._dom = vnode._nextDom = undefined;
++	vnode._component = vnode._parent = vnode._dom = vnode._nextDom = vnode._refCleanup = undefined;
+ }
+ 
+ /** The `.render()` method for a PFC backing instance. */
+diff --git a/src/index.d.ts b/src/index.d.ts
+index 269e242b..721f4153 100644
+--- a/src/index.d.ts
++++ b/src/index.d.ts
+@@ -38,7 +38,7 @@ export interface VNode<P = {}> {
+ export type Key = string | number | any;
+ 
+ export type RefObject<T> = { current: T | null };
+-export type RefCallback<T> = (instance: T | null) => void;
++export type RefCallback<T> = (instance: T | null) => void | (() => void);
+ export type Ref<T> = RefObject<T> | RefCallback<T> | null;
+ 
+ export type ComponentChild =
+diff --git a/src/internal.d.ts b/src/internal.d.ts
+index ab03abc6..53723f73 100644
+--- a/src/internal.d.ts
++++ b/src/internal.d.ts
+@@ -126,7 +126,7 @@ declare global {
+ 	// We use the `current` property to differentiate between the two kinds of Refs so
+ 	// internally we'll define `current` on both to make TypeScript happy
+ 	type RefObject<T> = { current: T | null };
+-	type RefCallback<T> = { (instance: T | null): void; current: undefined };
++	type RefCallback<T> = { (instance: T | null): void | (() => void); current: undefined };
+ 	type Ref<T> = RefObject<T> | RefCallback<T>;
+ 
+ 	export interface VNode<P = {}> extends preact.VNode<P> {
+@@ -135,6 +135,7 @@ declare global {
+ 		type: (string & { defaultProps: undefined }) | ComponentType<P>;
+ 		props: P & { children: ComponentChildren };
+ 		ref?: Ref<any> | null;
++		_refCleanup: (() => void) | null;
+ 		_children: Array<VNode<any>> | null;
+ 		_parent: VNode | null;
+ 		_depth: number | null;
+2026-02-12 17:40:56,794 - INFO - Grading answer for preactjs__preact-4436...
+2026-02-12 17:40:56,795 - INFO - report: {'preactjs__preact-4436': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': ['refs > should call ref cleanup on unmount', 'refs > should call ref cleanup when ref changes'], 'failure': []}, 'PASS_TO_PASS': {'success': ['refs > should invoke refs in render()', 'refs > should not call stale refs', 'refs > should support createRef', 'refs > should invoke refs in Component.render()', 'refs > should pass components to ref functions', 'refs > should have a consistent order', 'refs > should pass rendered DOM from functional components to ref functions', 'refs > should pass children to ref functions', 'refs > should pass high-order children to ref functions', 'refs > should not pass ref into component as a prop', 'refs > should only null refs after unmount', 'refs > should null and re-invoke refs when swapping component root element type', 'refs > should add refs to components representing DOM nodes with no attributes if they have been pre-rendered', 'refs > should call ref after children are rendered', 'refs > should correctly set nested child refs', 'refs > should correctly call child refs for un-keyed children on re-render', 'refs > should not remove refs for memoized components keyed', 'refs > should not remove refs for memoized components unkeyed', 'refs > should properly call null for memoized components keyed', 'refs > should properly call null for memoized components unkeyed', 'refs > should bind refs before componentDidMount', 'refs > should call refs after element is added to document on initial mount', 'refs > should call refs after element is added to document on update'], 'failure': ['refs > should first clean-up refs and after apply them']}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for preactjs__preact-4436: resolved: False
+2026-02-12 17:40:56,795 - INFO - Attempting to stop container sweb.eval.preactjs__preact-4436.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:41:12,965 - INFO - Attempting to remove container sweb.eval.preactjs__preact-4436.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:41:13,578 - INFO - Container sweb.eval.preactjs__preact-4436.mini-v2-final-gpt-5-2-high removed.

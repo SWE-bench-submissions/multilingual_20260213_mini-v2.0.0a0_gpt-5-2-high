@@ -1,0 +1,2659 @@
+2026-02-12 16:52:58,368 - INFO - Creating container for astral-sh__ruff-15626...
+2026-02-12 16:53:27,246 - INFO - Container for astral-sh__ruff-15626 created: 749d7e8a480fe1947e7ea7246bb54bc834bc23f53b8f3903d8ccd92bbffbcc3f
+2026-02-12 16:53:29,301 - INFO - Container for astral-sh__ruff-15626 started: 749d7e8a480fe1947e7ea7246bb54bc834bc23f53b8f3903d8ccd92bbffbcc3f
+2026-02-12 16:53:29,301 - INFO - Intermediate patch for astral-sh__ruff-15626 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/patch.diff, now applying to container...
+2026-02-12 16:53:41,790 - INFO - >>>>> Applied Patch:
+Checking patch crates/ruff_linter/src/rules/flake8_simplify/rules/ast_unary_op.rs...
+Checking patch crates/ruff_python_semantic/src/analyze/typing.rs...
+Applied patch crates/ruff_linter/src/rules/flake8_simplify/rules/ast_unary_op.rs cleanly.
+Applied patch crates/ruff_python_semantic/src/analyze/typing.rs cleanly.
+
+2026-02-12 16:53:45,072 - INFO - Git diff before:
+diff --git a/crates/ruff_linter/src/rules/flake8_simplify/rules/ast_unary_op.rs b/crates/ruff_linter/src/rules/flake8_simplify/rules/ast_unary_op.rs
+index afc2ab3f1..a2561fecd 100644
+--- a/crates/ruff_linter/src/rules/flake8_simplify/rules/ast_unary_op.rs
++++ b/crates/ruff_linter/src/rules/flake8_simplify/rules/ast_unary_op.rs
+@@ -4,6 +4,8 @@ use ruff_text_size::{Ranged, TextRange};
+ use ruff_diagnostics::{AlwaysFixableViolation, Diagnostic, Edit, Fix};
+ use ruff_macros::{derive_message_formats, ViolationMetadata};
+ use ruff_python_ast::name::Name;
++use ruff_python_semantic::analyze::type_inference::{PythonType, ResolvedPythonType};
++use ruff_python_semantic::analyze::typing;
+ use ruff_python_semantic::ScopeKind;
+ 
+ use crate::checkers::ast::Checker;
+@@ -133,6 +135,96 @@ fn is_exception_check(stmt: &Stmt) -> bool {
+     matches!(body.as_slice(), [Stmt::Raise(_)])
+ }
+ 
++
++fn is_bool_returning_eq_ne_type(python_type: PythonType) -> bool {
++    matches!(
++        python_type,
++        PythonType::String
++            | PythonType::Bytes
++            | PythonType::Number(_)
++            | PythonType::None
++            | PythonType::Ellipsis
++            | PythonType::Dict
++            | PythonType::List
++            | PythonType::Set
++            | PythonType::Tuple
++            | PythonType::Generator
++    )
++}
++
++fn is_bool_returning_eq_ne(resolved: &ResolvedPythonType) -> bool {
++    match resolved {
++        ResolvedPythonType::Atom(python_type) => is_bool_returning_eq_ne_type(*python_type),
++        ResolvedPythonType::Union(python_types) => python_types
++            .iter()
++            .copied()
++            .all(is_bool_returning_eq_ne_type),
++        ResolvedPythonType::Unknown | ResolvedPythonType::TypeError => false,
++    }
++}
++
++fn is_safe_negated_equality_fix_operand(checker: &Checker, expr: &Expr) -> bool {
++    // Fast path: infer the type directly from the expression.
++    if is_bool_returning_eq_ne(&ResolvedPythonType::from(expr)) {
++        return true;
++    }
++
++    let Some(name) = expr.as_name_expr() else {
++        return false;
++    };
++
++    let Some(binding_id) = checker.semantic().resolve_name(name) else {
++        return false;
++    };
++
++    let semantic = checker.semantic();
++    let binding = semantic.binding(binding_id);
++
++    // Infer the type based on the binding's initializer or annotation.
++    if typing::is_bool(binding, semantic)
++        || typing::is_bytes(binding, semantic)
++        || typing::is_complex(binding, semantic)
++        || typing::is_dict(binding, semantic)
++        || typing::is_float(binding, semantic)
++        || typing::is_int(binding, semantic)
++        || typing::is_list(binding, semantic)
++        || typing::is_set(binding, semantic)
++        || typing::is_str(binding, semantic)
++        || typing::is_tuple(binding, semantic)
++    {
++        return true;
++    }
++
++    // As a last resort, attempt to infer the type from the assigned value.
++    if let Some(stmt) = binding.statement(semantic) {
++        let value = match stmt {
++            Stmt::Assign(ast::StmtAssign { value, .. }) => Some(value.as_ref()),
++            Stmt::AnnAssign(ast::StmtAnnAssign { value: Some(value), .. }) => Some(value.as_ref()),
++            _ => None,
++        };
++        if value.is_some_and(|value| is_bool_returning_eq_ne(&ResolvedPythonType::from(value))) {
++            return true;
++        }
++    }
++
++    // Handle named expressions (e.g., `(x := 1)`), for which the initializer lives in the
++    // expression itself, rather than on the statement.
++    if let Some(expr) = binding.expression(semantic) {
++        if let Expr::Named(ast::ExprNamed { value, .. }) = expr {
++            if is_bool_returning_eq_ne(&ResolvedPythonType::from(value.as_ref())) {
++                return true;
++            }
++        }
++    }
++
++    false
++}
++
++fn is_safe_negated_equality_fix(checker: &Checker, left: &Expr, right: &Expr) -> bool {
++    is_safe_negated_equality_fix_operand(checker, left)
++        && is_safe_negated_equality_fix_operand(checker, right)
++}
++
+ /// SIM201
+ pub(crate) fn negation_with_equal_op(
+     checker: &mut Checker,
+@@ -181,10 +273,15 @@ pub(crate) fn negation_with_equal_op(
+         comparators: comparators.clone(),
+         range: TextRange::default(),
+     };
+-    diagnostic.set_fix(Fix::safe_edit(Edit::range_replacement(
++    let edit = Edit::range_replacement(
+         checker.generator().expr(&node.into()),
+         expr.range(),
+-    )));
++    );
++    diagnostic.set_fix(if is_safe_negated_equality_fix(checker, left, &comparators[0]) {
++        Fix::safe_edit(edit)
++    } else {
++        Fix::unsafe_edit(edit)
++    });
+     checker.diagnostics.push(diagnostic);
+ }
+ 
+@@ -236,10 +333,15 @@ pub(crate) fn negation_with_not_equal_op(
+         comparators: comparators.clone(),
+         range: TextRange::default(),
+     };
+-    diagnostic.set_fix(Fix::safe_edit(Edit::range_replacement(
++    let edit = Edit::range_replacement(
+         checker.generator().expr(&node.into()),
+         expr.range(),
+-    )));
++    );
++    diagnostic.set_fix(if is_safe_negated_equality_fix(checker, left, &comparators[0]) {
++        Fix::safe_edit(edit)
++    } else {
++        Fix::unsafe_edit(edit)
++    });
+     checker.diagnostics.push(diagnostic);
+ }
+ 
+diff --git a/crates/ruff_python_semantic/src/analyze/typing.rs b/crates/ruff_python_semantic/src/analyze/typing.rs
+index 3ecea1a1e..08159f604 100644
+--- a/crates/ruff_python_semantic/src/analyze/typing.rs
++++ b/crates/ruff_python_semantic/src/analyze/typing.rs
+@@ -686,6 +686,38 @@ impl BuiltinTypeChecker for FloatChecker {
+     const EXPR_TYPE: PythonType = PythonType::Number(NumberLike::Float);
+ }
+ 
++struct BoolChecker;
++
++impl BuiltinTypeChecker for BoolChecker {
++    const BUILTIN_TYPE_NAME: &'static str = "bool";
++    const TYPING_NAME: Option<&'static str> = None;
++    const EXPR_TYPE: PythonType = PythonType::Number(NumberLike::Bool);
++}
++
++struct ComplexChecker;
++
++impl BuiltinTypeChecker for ComplexChecker {
++    const BUILTIN_TYPE_NAME: &'static str = "complex";
++    const TYPING_NAME: Option<&'static str> = None;
++    const EXPR_TYPE: PythonType = PythonType::Number(NumberLike::Complex);
++}
++
++struct StrChecker;
++
++impl BuiltinTypeChecker for StrChecker {
++    const BUILTIN_TYPE_NAME: &'static str = "str";
++    const TYPING_NAME: Option<&'static str> = None;
++    const EXPR_TYPE: PythonType = PythonType::String;
++}
++
++struct BytesChecker;
++
++impl BuiltinTypeChecker for BytesChecker {
++    const BUILTIN_TYPE_NAME: &'static str = "bytes";
++    const TYPING_NAME: Option<&'static str> = None;
++    const EXPR_TYPE: PythonType = PythonType::Bytes;
++}
++
+ pub struct IoBaseChecker;
+ 
+ impl TypeChecker for IoBaseChecker {
+@@ -905,6 +937,26 @@ pub fn is_float(binding: &Binding, semantic: &SemanticModel) -> bool {
+     check_type::<FloatChecker>(binding, semantic)
+ }
+ 
++/// Test whether the given binding can be considered an instance of `bool`.
++pub fn is_bool(binding: &Binding, semantic: &SemanticModel) -> bool {
++    check_type::<BoolChecker>(binding, semantic)
++}
++
++/// Test whether the given binding can be considered an instance of `complex`.
++pub fn is_complex(binding: &Binding, semantic: &SemanticModel) -> bool {
++    check_type::<ComplexChecker>(binding, semantic)
++}
++
++/// Test whether the given binding can be considered an instance of `str`.
++pub fn is_str(binding: &Binding, semantic: &SemanticModel) -> bool {
++    check_type::<StrChecker>(binding, semantic)
++}
++
++/// Test whether the given binding can be considered an instance of `bytes`.
++pub fn is_bytes(binding: &Binding, semantic: &SemanticModel) -> bool {
++    check_type::<BytesChecker>(binding, semantic)
++}
++
+ /// Test whether the given binding can be considered a set.
+ ///
+ /// For this, we check what value might be associated with it through it's initialization and
+2026-02-12 16:53:45,072 - INFO - Eval script for astral-sh__ruff-15626 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/eval.sh; copying to container...
+2026-02-12 17:23:45,185 - INFO - Test runtime: 1_800.04 seconds
+2026-02-12 17:23:45,185 - INFO - Test output for astral-sh__ruff-15626 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/test_output.txt
+2026-02-12 17:23:45,204 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: <exception str() failed>
+
+2026-02-12 17:23:45,204 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,204 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,204 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,204 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,204 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,204 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,204 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,204 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,204 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,204 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,204 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,204 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,204 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,204 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,204 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,204 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,204 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,204 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,204 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,204 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,204 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,204 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,204 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,204 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,204 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,205 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,206 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,207 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,208 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,209 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,209 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,209 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,209 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,209 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,209 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,209 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,209 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,209 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,209 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,209 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,209 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,209 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,209 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,209 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,209 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,209 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,209 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,209 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,209 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,209 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,209 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,209 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,209 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,209 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,209 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,209 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,209 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,209 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,209 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,209 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,229 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: <exception str() failed>
+
+2026-02-12 17:23:45,229 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,229 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,229 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,229 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,229 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,229 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,229 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,229 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,229 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,229 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,229 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,229 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,229 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,229 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,229 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,229 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,229 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,229 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,229 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,229 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,229 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,229 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,229 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,229 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,230 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,231 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,231 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,231 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,231 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,231 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,231 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,231 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,231 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,231 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,231 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,231 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,231 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,231 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,231 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,231 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,231 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,231 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,231 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,231 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,231 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,231 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,231 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,231 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,231 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,231 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,231 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,231 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,231 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,231 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,231 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,231 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,232 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,233 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,233 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,233 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,233 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,233 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,233 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,233 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,233 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,233 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,233 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,233 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,233 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,233 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,233 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,233 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,233 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,233 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,233 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,233 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,233 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,233 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,233 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,233 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,233 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,233 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,233 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,233 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,233 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,233 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,234 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,234 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,234 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,234 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,234 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,234 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,234 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,234 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,234 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,234 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,234 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,234 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,234 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,234 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,234 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,234 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,234 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,234 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,234 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,234 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,234 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,234 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,234 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,234 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,234 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,234 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,234 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,234 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,234 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,234 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,234 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,234 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,235 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,235 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,235 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,235 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,235 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,235 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,235 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,235 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,235 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,235 - INFO - Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 216, in run_instance
+    raise EvaluationError(
+swebench.harness.utils.EvaluationError: astral-sh__ruff-15626: Test timed out after 1800 seconds.
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/astral-sh__ruff-15626/run_instance.log) for more information.
+
+2026-02-12 17:23:45,235 - INFO - Attempting to stop container sweb.eval.astral-sh__ruff-15626.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:24:16,170 - INFO - Failed to stop container sweb.eval.astral-sh__ruff-15626.mini-v2-final-gpt-5-2-high: 500 Server Error for http+docker://localhost/v1.52/containers/749d7e8a480fe1947e7ea7246bb54bc834bc23f53b8f3903d8ccd92bbffbcc3f/stop?t=15: Internal Server Error ("cannot stop container: 749d7e8a480fe1947e7ea7246bb54bc834bc23f53b8f3903d8ccd92bbffbcc3f: tried to kill container, but did not receive an exit event"). Trying to forcefully kill...
+2026-02-12 17:24:16,172 - INFO - Forcefully killing container sweb.eval.astral-sh__ruff-15626.mini-v2-final-gpt-5-2-high with PID 3675379...
+2026-02-12 17:24:16,460 - INFO - Failed to forcefully kill container sweb.eval.astral-sh__ruff-15626.mini-v2-final-gpt-5-2-high: [Errno 1] Operation not permitted
+Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/.venv/lib/python3.12/site-packages/docker/api/client.py", line 275, in _raise_for_status
+    response.raise_for_status()
+  File "/home/azureuser/SWE-bench/.venv/lib/python3.12/site-packages/requests/models.py", line 1026, in raise_for_status
+    raise HTTPError(http_error_msg, response=self)
+requests.exceptions.HTTPError: 500 Server Error: Internal Server Error for url: http+docker://localhost/v1.52/containers/749d7e8a480fe1947e7ea7246bb54bc834bc23f53b8f3903d8ccd92bbffbcc3f/stop?t=15
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/docker_utils.py", line 135, in cleanup_container
+    container.stop(timeout=15)
+  File "/home/azureuser/SWE-bench/.venv/lib/python3.12/site-packages/docker/models/containers.py", line 452, in stop
+    return self.client.api.stop(self.id, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/azureuser/SWE-bench/.venv/lib/python3.12/site-packages/docker/utils/decorators.py", line 19, in wrapped
+    return f(self, resource_id, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/azureuser/SWE-bench/.venv/lib/python3.12/site-packages/docker/api/container.py", line 1212, in stop
+    self._raise_for_status(res)
+  File "/home/azureuser/SWE-bench/.venv/lib/python3.12/site-packages/docker/api/client.py", line 277, in _raise_for_status
+    raise create_api_error_from_http_exception(e) from e
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/azureuser/SWE-bench/.venv/lib/python3.12/site-packages/docker/errors.py", line 39, in create_api_error_from_http_exception
+    raise cls(e, response=response, explanation=explanation) from e
+docker.errors.APIError: 500 Server Error for http+docker://localhost/v1.52/containers/749d7e8a480fe1947e7ea7246bb54bc834bc23f53b8f3903d8ccd92bbffbcc3f/stop?t=15: Internal Server Error ("cannot stop container: 749d7e8a480fe1947e7ea7246bb54bc834bc23f53b8f3903d8ccd92bbffbcc3f: tried to kill container, but did not receive an exit event")
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/docker_utils.py", line 150, in cleanup_container
+    os.kill(pid, signal.SIGKILL)
+PermissionError: [Errno 1] Operation not permitted
+
+2026-02-12 17:24:16,460 - INFO - Attempting to remove container sweb.eval.astral-sh__ruff-15626.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:24:28,674 - INFO - Failed to remove container sweb.eval.astral-sh__ruff-15626.mini-v2-final-gpt-5-2-high: 500 Server Error for http+docker://localhost/v1.52/containers/749d7e8a480fe1947e7ea7246bb54bc834bc23f53b8f3903d8ccd92bbffbcc3f?v=False&link=False&force=True: Internal Server Error ("cannot remove container "749d7e8a480fe1947e7ea7246bb54bc834bc23f53b8f3903d8ccd92bbffbcc3f": could not kill container: tried to kill container, but did not receive an exit event")
+Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/.venv/lib/python3.12/site-packages/docker/api/client.py", line 275, in _raise_for_status
+    response.raise_for_status()
+  File "/home/azureuser/SWE-bench/.venv/lib/python3.12/site-packages/requests/models.py", line 1026, in raise_for_status
+    raise HTTPError(http_error_msg, response=self)
+requests.exceptions.HTTPError: 500 Server Error: Internal Server Error for url: http+docker://localhost/v1.52/containers/749d7e8a480fe1947e7ea7246bb54bc834bc23f53b8f3903d8ccd92bbffbcc3f?v=False&link=False&force=True
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/docker_utils.py", line 164, in cleanup_container
+    container.remove(force=True)
+  File "/home/azureuser/SWE-bench/.venv/lib/python3.12/site-packages/docker/models/containers.py", line 367, in remove
+    return self.client.api.remove_container(self.id, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/azureuser/SWE-bench/.venv/lib/python3.12/site-packages/docker/utils/decorators.py", line 19, in wrapped
+    return f(self, resource_id, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/azureuser/SWE-bench/.venv/lib/python3.12/site-packages/docker/api/container.py", line 1037, in remove_container
+    self._raise_for_status(res)
+  File "/home/azureuser/SWE-bench/.venv/lib/python3.12/site-packages/docker/api/client.py", line 277, in _raise_for_status
+    raise create_api_error_from_http_exception(e) from e
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/azureuser/SWE-bench/.venv/lib/python3.12/site-packages/docker/errors.py", line 39, in create_api_error_from_http_exception
+    raise cls(e, response=response, explanation=explanation) from e
+docker.errors.APIError: 500 Server Error for http+docker://localhost/v1.52/containers/749d7e8a480fe1947e7ea7246bb54bc834bc23f53b8f3903d8ccd92bbffbcc3f?v=False&link=False&force=True: Internal Server Error ("cannot remove container "749d7e8a480fe1947e7ea7246bb54bc834bc23f53b8f3903d8ccd92bbffbcc3f": could not kill container: tried to kill container, but did not receive an exit event")
+

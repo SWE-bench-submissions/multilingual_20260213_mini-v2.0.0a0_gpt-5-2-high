@@ -1,0 +1,65 @@
+diff --git a/axum/src/routing/mod.rs b/axum/src/routing/mod.rs
+index 788d0c1f..44ca1ff6 100644
+--- a/axum/src/routing/mod.rs
++++ b/axum/src/routing/mod.rs
+@@ -94,6 +94,33 @@ where
+ pub(crate) const NEST_TAIL_PARAM: &str = "axum_nest";
+ const NEST_TAIL_PARAM_CAPTURE: &str = "/*axum_nest";
+ 
++fn join_paths(prefix: &str, path: &str) -> String {
++    debug_assert!(!prefix.is_empty());
++    debug_assert!(!path.is_empty());
++
++    // Special case nesting at `/` to avoid generating paths like `//foo`.
++    if prefix == "/" {
++        if path.starts_with('/') {
++            return path.to_owned();
++        } else {
++            return format!("/{}", path);
++        }
++    }
++
++    // Keep the prefix as-is when nesting a routers root route (i.e. `route("/", ..)`).
++    if path == "/" {
++        return prefix.to_owned();
++    }
++
++    match (prefix.ends_with("/"), path.starts_with("/")) {
++        // Avoid `//` when the prefix ends with `/` and the nested path starts with `/`.
++        (true, true) => format!("{}{}", &prefix[..prefix.len() - 1], path),
++        // Ensure we still join correctly if the nested path does not start with `/`.
++        (false, false) => format!("{}/{}", prefix, path),
++        _ => format!("{}{}", prefix, path),
++    }
++}
++
+ impl<B> Router<B>
+ where
+     B: Send + 'static,
+@@ -201,11 +228,7 @@ where
+ 
+                 for (id, nested_path) in node.route_id_to_path {
+                     let route = routes.remove(&id).unwrap();
+-                    let full_path = if &*nested_path == "/" {
+-                        path.to_owned()
+-                    } else {
+-                        format!("{}{}", path, nested_path)
+-                    };
++                    let full_path = join_paths(path, &*nested_path);
+                     self = match route {
+                         Endpoint::MethodRouter(method_router) => self.route(
+                             &full_path,
+@@ -221,11 +244,8 @@ where
+             }
+             // otherwise we add a wildcard route to the service
+             Err(svc) => {
+-                let path = if path == "/" {
+-                    format!("/*{}", NEST_TAIL_PARAM)
+-                } else {
+-                    format!("{}/*{}", path, NEST_TAIL_PARAM)
+-                };
++                let tail = format!("/*{}", NEST_TAIL_PARAM);
++                let path = join_paths(path, &tail);
+ 
+                 self = self.route(&path, strip_prefix::StripPrefix::new(svc, prefix));
+             }

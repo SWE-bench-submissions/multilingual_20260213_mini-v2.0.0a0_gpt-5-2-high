@@ -1,0 +1,153 @@
+2026-02-12 17:37:03,932 - INFO - Creating container for laravel__framework-53914...
+2026-02-12 17:37:13,924 - INFO - Container for laravel__framework-53914 created: e9c4e66b90cd543a3f98730c31684d63a3cd4df25821916bc1ddcef2467e620e
+2026-02-12 17:37:18,428 - INFO - Container for laravel__framework-53914 started: e9c4e66b90cd543a3f98730c31684d63a3cd4df25821916bc1ddcef2467e620e
+2026-02-12 17:37:18,428 - INFO - Intermediate patch for laravel__framework-53914 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/laravel__framework-53914/patch.diff, now applying to container...
+2026-02-12 17:37:18,571 - INFO - >>>>> Applied Patch:
+Checking patch src/Illuminate/Database/DatabaseManager.php...
+Applied patch src/Illuminate/Database/DatabaseManager.php cleanly.
+
+2026-02-12 17:37:19,123 - INFO - Git diff before:
+diff --git a/composer.json b/composer.json
+index b559583738..127c8cbff1 100644
+--- a/composer.json
++++ b/composer.json
+@@ -40,6 +40,7 @@
+         "monolog/monolog": "^3.0",
+         "nesbot/carbon": "^2.72.2|^3.4",
+         "nunomaduro/termwind": "^2.0",
++        "orchestra/testbench-core": "^10.2",
+         "psr/container": "^1.1.1|^2.0.1",
+         "psr/log": "^1.0|^2.0|^3.0",
+         "psr/simple-cache": "^1.0|^2.0|^3.0",
+@@ -110,7 +111,6 @@
+         "league/flysystem-read-only": "^3.25.1",
+         "league/flysystem-sftp-v3": "^3.25.1",
+         "mockery/mockery": "^1.6.10",
+-        "orchestra/testbench-core": "^9.6",
+         "pda/pheanstalk": "^5.0.6",
+         "php-http/discovery": "^1.15",
+         "phpstan/phpstan": "^1.11.5",
+diff --git a/src/Illuminate/Database/DatabaseManager.php b/src/Illuminate/Database/DatabaseManager.php
+index 89f644cb92..acbe79bf91 100755
+--- a/src/Illuminate/Database/DatabaseManager.php
++++ b/src/Illuminate/Database/DatabaseManager.php
+@@ -42,6 +42,13 @@ class DatabaseManager implements ConnectionResolverInterface
+      */
+     protected $connections = [];
+ 
++    /**
++     * The database connection configurations built on-demand.
++     *
++     * @var array<string, array>
++     */
++    protected $dynamicConnectionConfigurations = [];
++
+     /**
+      * The custom connection resolvers.
+      *
+@@ -134,8 +141,14 @@ public function connectUsing(string $name, array $config, bool $force = false)
+             throw new RuntimeException("Cannot establish connection [$name] because another connection with that name already exists.");
+         }
+ 
++        [$database, $type] = $this->parseConnectionName($name);
++
++        $config = (new ConfigurationUrlParser)->parseConfiguration($config);
++
++        $this->dynamicConnectionConfigurations[$database] = Arr::except($config, ['name']);
++
+         $connection = $this->configure(
+-            $this->factory->make($config, $name), null
++            $this->factory->make($this->dynamicConnectionConfigurations[$database], $database), $type
+         );
+ 
+         $this->dispatchConnectionEstablishedEvent($connection);
+@@ -196,6 +209,12 @@ protected function configuration($name)
+     {
+         $name = $name ?: $this->getDefaultConnection();
+ 
++        [$name] = $this->parseConnectionName($name);
++
++        if (isset($this->dynamicConnectionConfigurations[$name])) {
++            return $this->dynamicConnectionConfigurations[$name];
++        }
++
+         // To get the database connection configuration, we will just pull each of the
+         // connection configurations and get the configurations for the given name.
+         // If the configuration doesn't exist, we'll throw an exception and bail.
+2026-02-12 17:37:19,168 - INFO - Eval script for laravel__framework-53914 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/laravel__framework-53914/eval.sh; copying to container...
+2026-02-12 17:37:21,583 - INFO - Test runtime: 2.26 seconds
+2026-02-12 17:37:21,583 - INFO - Test output for laravel__framework-53914 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/laravel__framework-53914/test_output.txt
+2026-02-12 17:37:21,627 - INFO - Git diff after:
+diff --git a/composer.json b/composer.json
+index b559583738..127c8cbff1 100644
+--- a/composer.json
++++ b/composer.json
+@@ -40,6 +40,7 @@
+         "monolog/monolog": "^3.0",
+         "nesbot/carbon": "^2.72.2|^3.4",
+         "nunomaduro/termwind": "^2.0",
++        "orchestra/testbench-core": "^10.2",
+         "psr/container": "^1.1.1|^2.0.1",
+         "psr/log": "^1.0|^2.0|^3.0",
+         "psr/simple-cache": "^1.0|^2.0|^3.0",
+@@ -110,7 +111,6 @@
+         "league/flysystem-read-only": "^3.25.1",
+         "league/flysystem-sftp-v3": "^3.25.1",
+         "mockery/mockery": "^1.6.10",
+-        "orchestra/testbench-core": "^9.6",
+         "pda/pheanstalk": "^5.0.6",
+         "php-http/discovery": "^1.15",
+         "phpstan/phpstan": "^1.11.5",
+diff --git a/src/Illuminate/Database/DatabaseManager.php b/src/Illuminate/Database/DatabaseManager.php
+index 89f644cb92..acbe79bf91 100755
+--- a/src/Illuminate/Database/DatabaseManager.php
++++ b/src/Illuminate/Database/DatabaseManager.php
+@@ -42,6 +42,13 @@ class DatabaseManager implements ConnectionResolverInterface
+      */
+     protected $connections = [];
+ 
++    /**
++     * The database connection configurations built on-demand.
++     *
++     * @var array<string, array>
++     */
++    protected $dynamicConnectionConfigurations = [];
++
+     /**
+      * The custom connection resolvers.
+      *
+@@ -134,8 +141,14 @@ public function connectUsing(string $name, array $config, bool $force = false)
+             throw new RuntimeException("Cannot establish connection [$name] because another connection with that name already exists.");
+         }
+ 
++        [$database, $type] = $this->parseConnectionName($name);
++
++        $config = (new ConfigurationUrlParser)->parseConfiguration($config);
++
++        $this->dynamicConnectionConfigurations[$database] = Arr::except($config, ['name']);
++
+         $connection = $this->configure(
+-            $this->factory->make($config, $name), null
++            $this->factory->make($this->dynamicConnectionConfigurations[$database], $database), $type
+         );
+ 
+         $this->dispatchConnectionEstablishedEvent($connection);
+@@ -196,6 +209,12 @@ protected function configuration($name)
+     {
+         $name = $name ?: $this->getDefaultConnection();
+ 
++        [$name] = $this->parseConnectionName($name);
++
++        if (isset($this->dynamicConnectionConfigurations[$name])) {
++            return $this->dynamicConnectionConfigurations[$name];
++        }
++
+         // To get the database connection configuration, we will just pull each of the
+         // connection configurations and get the configurations for the given name.
+         // If the configuration doesn't exist, we'll throw an exception and bail.
+2026-02-12 17:37:21,627 - INFO - Grading answer for laravel__framework-53914...
+2026-02-12 17:37:21,627 - INFO - report: {'laravel__framework-53914': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['Database Connections > Dynamic connection doesnt fail on reconnect'], 'failure': []}, 'PASS_TO_PASS': {'success': ['Database Connections > Build database connection', 'Database Connections > Establish database connection', 'Database Connections > Throw exception if connection already exists', 'Database Connections > Override existing connection', 'Database Connections > Establishing a connection will dispatch an event', 'Database Connections > Table prefix', 'Database Connections > Dynamic connection with no name doesnt fail on reconnect'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for laravel__framework-53914: resolved: True
+2026-02-12 17:37:21,627 - INFO - Attempting to stop container sweb.eval.laravel__framework-53914.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:37:40,574 - INFO - Attempting to remove container sweb.eval.laravel__framework-53914.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:37:43,790 - INFO - Container sweb.eval.laravel__framework-53914.mini-v2-final-gpt-5-2-high removed.

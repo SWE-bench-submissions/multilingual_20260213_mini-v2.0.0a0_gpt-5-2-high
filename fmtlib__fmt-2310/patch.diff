@@ -1,0 +1,32 @@
+diff --git a/include/fmt/format.h b/include/fmt/format.h
+index 4dc9e097..2c3fe2cf 100644
+--- a/include/fmt/format.h
++++ b/include/fmt/format.h
+@@ -1595,10 +1595,23 @@ OutputIt write_nonfinite(OutputIt out, bool isinf,
+   constexpr size_t str_size = 3;
+   auto sign = fspecs.sign;
+   auto size = str_size + (sign ? 1 : 0);
+-  return write_padded(out, specs, size, [=](reserve_iterator<OutputIt> it) {
+-    if (sign) *it++ = static_cast<Char>(data::signs[sign]);
+-    return copy_str<Char>(str, str + str_size, it);
+-  });
++
++  // Ignore sign-aware zero-padding ('0') for infinity and NaN.
++  // https://en.cppreference.com/w/cpp/utility/format/formatter#Format_specification
++  auto nonfinite_specs = specs;
++  if (nonfinite_specs.align == align::numeric &&
++      nonfinite_specs.fill.size() == 1 &&
++      nonfinite_specs.fill[0] == static_cast<Char>('0')) {
++    nonfinite_specs.align = align::none;
++    nonfinite_specs.fill[0] = static_cast<Char>(' ');
++  }
++
++  // Floating-point types have the default right alignment.
++  return write_padded<align::right>(
++      out, nonfinite_specs, size, [=](reserve_iterator<OutputIt> it) {
++        if (sign) *it++ = static_cast<Char>(data::signs[sign]);
++        return copy_str<Char>(str, str + str_size, it);
++      });
+ }
+ 
+ // A decimal floating-point number significand * pow(10, exp).

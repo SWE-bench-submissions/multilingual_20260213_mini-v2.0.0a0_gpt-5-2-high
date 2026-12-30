@@ -1,0 +1,28 @@
+diff --git a/src/core/lombok/javac/handlers/HandleSuperBuilder.java b/src/core/lombok/javac/handlers/HandleSuperBuilder.java
+index 3a230437..a6191c7b 100644
+--- a/src/core/lombok/javac/handlers/HandleSuperBuilder.java
++++ b/src/core/lombok/javac/handlers/HandleSuperBuilder.java
+@@ -1101,13 +1101,16 @@ public class HandleSuperBuilder extends JavacAnnotationHandler<SuperBuilder> {
+ 		ListBuffer<JCExpression> typeParamsForBuilderParameter = new ListBuffer<JCExpression>();
+ 		for (JCTree typeParam : typeParams) {
+ 			if (typeParam instanceof JCTypeParameter) {
+-				typeParamsForBuilderParameter.append(maker.Ident(((JCTypeParameter)typeParam).getName()));
+-			} else if (typeParam instanceof JCIdent) {
+-				typeParamsForBuilderParameter.append(maker.Ident(((JCIdent)typeParam).getName()));
+-			} else if (typeParam instanceof JCFieldAccess) {
+-				typeParamsForBuilderParameter.append(copySelect(maker, (JCFieldAccess) typeParam));
+-			} else if (typeParam instanceof JCTypeApply) {
+-				typeParamsForBuilderParameter.append(cloneType(maker, (JCTypeApply)typeParam, source));
++				typeParamsForBuilderParameter.append(maker.Ident(((JCTypeParameter) typeParam).getName()));
++				continue;
++			}
++			
++			// Superclass type arguments can include TYPE_USE annotations (e.g. Parent<@A String>),
++			// which javac represents as JCAnnotatedType. If we ignore these nodes, Lombok
++			// generates an incorrect number of type arguments for the superclass builder.
++			if (typeParam instanceof JCExpression) {
++				typeParamsForBuilderParameter.append(cloneType(maker, (JCExpression) typeParam, source));
++				continue;
+ 			}
+ 		}
+ 		return typeParamsForBuilderParameter;

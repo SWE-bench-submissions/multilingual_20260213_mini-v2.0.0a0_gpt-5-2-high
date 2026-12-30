@@ -1,0 +1,47 @@
+diff --git a/caddyconfig/httpcaddyfile/builtins.go b/caddyconfig/httpcaddyfile/builtins.go
+index 35a08ef2..0f5da594 100644
+--- a/caddyconfig/httpcaddyfile/builtins.go
++++ b/caddyconfig/httpcaddyfile/builtins.go
+@@ -176,6 +176,31 @@ func parseTLS(h Helper) ([]ConfigValue, error) {
+ 		hasBlock = true
+ 
+ 		switch h.Val() {
++		case "sign_with_root":
++			if h.NextArg() {
++				return nil, h.ArgErr()
++			}
++			if internalIssuer == nil {
++				return nil, h.Err("sign_with_root is only valid when using the internal issuer")
++			}
++			internalIssuer.SignWithRoot = true
++
++		case "lifetime":
++			if !h.NextArg() {
++				return nil, h.ArgErr()
++			}
++			if internalIssuer == nil {
++				return nil, h.Err("lifetime is only valid when using the internal issuer")
++			}
++			dur, err := caddy.ParseDuration(h.Val())
++			if err != nil {
++				return nil, err
++			}
++			internalIssuer.Lifetime = caddy.Duration(dur)
++			if h.NextArg() {
++				return nil, h.ArgErr()
++			}
++
+ 		case "protocols":
+ 			args := h.RemainingArgs()
+ 			if len(args) == 0 {
+@@ -230,6 +255,10 @@ func parseTLS(h Helper) ([]ConfigValue, error) {
+ 			if len(arg) != 1 {
+ 				return nil, h.ArgErr()
+ 			}
++			if internalIssuer != nil {
++				internalIssuer.CA = arg[0]
++				break
++			}
+ 			if acmeIssuer == nil {
+ 				acmeIssuer = new(caddytls.ACMEIssuer)
+ 			}

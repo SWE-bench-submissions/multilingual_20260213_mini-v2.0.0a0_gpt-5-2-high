@@ -1,0 +1,45 @@
+diff --git a/src/PhpSpreadsheet/Cell/Coordinate.php b/src/PhpSpreadsheet/Cell/Coordinate.php
+index db1d06d15..1addd4ab4 100644
+--- a/src/PhpSpreadsheet/Cell/Coordinate.php
++++ b/src/PhpSpreadsheet/Cell/Coordinate.php
+@@ -26,12 +26,21 @@ abstract class Coordinate
+     /**
+      * Convert string coordinate to [0 => int column index, 1 => int row index].
+      *
+-     * @param string $cellAddress eg: 'A1'
++     * @param string $cellAddress eg: 'A1' or 'Sheet1!A1'
+      *
+      * @return array{0: string, 1: string} Array containing column and row (indexes 0 and 1)
+      */
+     public static function coordinateFromString($cellAddress): array
+     {
++        $cellAddress = (string) $cellAddress;
++        $originalCellAddress = $cellAddress;
++
++        // Split out any worksheet name from the reference
++        // e.g. 'Worksheet name'!A1
++        if (strpos($cellAddress, '!') !== false) {
++            $cellAddress = Worksheet::extractSheetTitle($cellAddress);
++        }
++
+         if (preg_match(self::A1_COORDINATE_REGEX, $cellAddress, $matches)) {
+             return [$matches['col'], $matches['row']];
+         } elseif (self::coordinateIsRange($cellAddress)) {
+@@ -40,7 +49,7 @@ abstract class Coordinate
+             throw new Exception('Cell coordinate can not be zero-length string');
+         }
+ 
+-        throw new Exception('Invalid cell coordinate ' . $cellAddress);
++        throw new Exception('Invalid cell coordinate ' . $originalCellAddress);
+     }
+ 
+     /**
+@@ -65,7 +74,7 @@ abstract class Coordinate
+     /**
+      * Checks if a Cell Address represents a range of cells.
+      *
+-     * @param string $cellAddress eg: 'A1' or 'A1:A2' or 'A1:A2,C1:C2'
++     * @param string $cellAddress eg: 'A1' or 'Sheet1!A1' or 'A1:A2' or 'A1:A2,C1:C2'
+      *
+      * @return bool Whether the coordinate represents a range of cells
+      */

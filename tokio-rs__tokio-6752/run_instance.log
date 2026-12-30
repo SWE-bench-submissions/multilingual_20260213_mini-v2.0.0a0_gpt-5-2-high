@@ -1,0 +1,231 @@
+2026-02-12 17:48:45,962 - INFO - Creating container for tokio-rs__tokio-6752...
+2026-02-12 17:48:57,009 - INFO - Container for tokio-rs__tokio-6752 created: 8a524bcb2ddc331441551e05ed2d0aaaca46da1d7e413b7092e567b9c546650c
+2026-02-12 17:48:59,037 - INFO - Container for tokio-rs__tokio-6752 started: 8a524bcb2ddc331441551e05ed2d0aaaca46da1d7e413b7092e567b9c546650c
+2026-02-12 17:48:59,037 - INFO - Intermediate patch for tokio-rs__tokio-6752 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/tokio-rs__tokio-6752/patch.diff, now applying to container...
+2026-02-12 17:49:02,393 - INFO - >>>>> Applied Patch:
+Checking patch tokio-util/src/time/delay_queue.rs...
+Applied patch tokio-util/src/time/delay_queue.rs cleanly.
+
+2026-02-12 17:49:03,564 - INFO - Git diff before:
+diff --git a/tokio-util/src/time/delay_queue.rs b/tokio-util/src/time/delay_queue.rs
+index 2b33e361..1b218042 100644
+--- a/tokio-util/src/time/delay_queue.rs
++++ b/tokio-util/src/time/delay_queue.rs
+@@ -483,6 +483,12 @@ impl<T> DelayQueue<T> {
+         }
+     }
+ 
++    fn wake_poller(&mut self) {
++        if let Some(waker) = self.waker.take() {
++            waker.wake();
++        }
++    }
++
+     /// Inserts `value` into the queue set to expire at a specific instant in
+     /// time.
+     ///
+@@ -558,9 +564,7 @@ impl<T> DelayQueue<T> {
+         };
+ 
+         if should_set_delay {
+-            if let Some(waker) = self.waker.take() {
+-                waker.wake();
+-            }
++            self.wake_poller();
+ 
+             let delay_time = self.start + Duration::from_millis(when);
+             if let Some(ref mut delay) = &mut self.delay {
+@@ -753,6 +757,7 @@ impl<T> DelayQueue<T> {
+     #[track_caller]
+     pub fn remove(&mut self, key: &Key) -> Expired<T> {
+         let prev_deadline = self.next_deadline();
++        let had_delay = self.delay.is_some();
+ 
+         self.remove_key(key);
+         let data = self.slab.remove(key);
+@@ -766,6 +771,12 @@ impl<T> DelayQueue<T> {
+             }
+         }
+ 
++        // If there are no more deadlines, drop the timer and wake any pending poller
++        // that may currently be waiting on the removed timer.
++        if had_delay && self.delay.is_none() {
++            self.wake_poller();
++        }
++
+         Expired {
+             key: Key::new(key.index),
+             data: data.inner,
+@@ -846,6 +857,9 @@ impl<T> DelayQueue<T> {
+     /// ```
+     #[track_caller]
+     pub fn reset_at(&mut self, key: &Key, when: Instant) {
++        let prev_deadline = self.next_deadline();
++        let had_delay = self.delay.is_some();
++
+         self.remove_key(key);
+ 
+         // Normalize the deadline. Values cannot be set to expire in the past.
+@@ -857,9 +871,24 @@ impl<T> DelayQueue<T> {
+         self.insert_idx(when, *key);
+ 
+         let next_deadline = self.next_deadline();
+-        if let (Some(ref mut delay), Some(deadline)) = (&mut self.delay, next_deadline) {
+-            // This should awaken us if necessary (ie, if already expired)
+-            delay.as_mut().reset(deadline);
++        if prev_deadline != next_deadline {
++            match (next_deadline, &mut self.delay) {
++                (None, _) => self.delay = None,
++                (Some(deadline), Some(delay)) => delay.as_mut().reset(deadline),
++                (Some(deadline), None) => self.delay = Some(Box::pin(sleep_until(deadline))),
++            }
++        }
++
++        // Resetting can either move the next deadline earlier or make the item available
++        // immediately (by placing it in the `expired` queue). In both cases, make sure
++        // a pending poller is woken so it can observe the updated state.
++        let deadline_moved_earlier = match (prev_deadline, next_deadline) {
++            (Some(prev), Some(next)) => next < prev,
++            _ => false,
++        };
++
++        if self.slab[*key].expired || deadline_moved_earlier || (had_delay && self.delay.is_none()) {
++            self.wake_poller();
+         }
+     }
+ 
+@@ -1019,10 +1048,18 @@ impl<T> DelayQueue<T> {
+     /// # }
+     /// ```
+     pub fn clear(&mut self) {
++        let had_delay = self.delay.is_some();
++
+         self.slab.clear();
+         self.expired = Stack::default();
+         self.wheel = Wheel::new();
+         self.delay = None;
++
++        // Clearing cancels any outstanding timer. Wake a pending poller so it can
++        // observe the queue is now empty.
++        if had_delay {
++            self.wake_poller();
++        }
+     }
+ 
+     /// Returns the number of elements the queue can hold without reallocating.
+2026-02-12 17:49:03,564 - INFO - Eval script for tokio-rs__tokio-6752 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/tokio-rs__tokio-6752/eval.sh; copying to container...
+2026-02-12 17:49:45,434 - INFO - Test runtime: 41.79 seconds
+2026-02-12 17:49:45,435 - INFO - Test output for tokio-rs__tokio-6752 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/tokio-rs__tokio-6752/test_output.txt
+2026-02-12 17:49:45,476 - INFO - Git diff after:
+diff --git a/tokio-util/src/time/delay_queue.rs b/tokio-util/src/time/delay_queue.rs
+index 2b33e361..1b218042 100644
+--- a/tokio-util/src/time/delay_queue.rs
++++ b/tokio-util/src/time/delay_queue.rs
+@@ -483,6 +483,12 @@ impl<T> DelayQueue<T> {
+         }
+     }
+ 
++    fn wake_poller(&mut self) {
++        if let Some(waker) = self.waker.take() {
++            waker.wake();
++        }
++    }
++
+     /// Inserts `value` into the queue set to expire at a specific instant in
+     /// time.
+     ///
+@@ -558,9 +564,7 @@ impl<T> DelayQueue<T> {
+         };
+ 
+         if should_set_delay {
+-            if let Some(waker) = self.waker.take() {
+-                waker.wake();
+-            }
++            self.wake_poller();
+ 
+             let delay_time = self.start + Duration::from_millis(when);
+             if let Some(ref mut delay) = &mut self.delay {
+@@ -753,6 +757,7 @@ impl<T> DelayQueue<T> {
+     #[track_caller]
+     pub fn remove(&mut self, key: &Key) -> Expired<T> {
+         let prev_deadline = self.next_deadline();
++        let had_delay = self.delay.is_some();
+ 
+         self.remove_key(key);
+         let data = self.slab.remove(key);
+@@ -766,6 +771,12 @@ impl<T> DelayQueue<T> {
+             }
+         }
+ 
++        // If there are no more deadlines, drop the timer and wake any pending poller
++        // that may currently be waiting on the removed timer.
++        if had_delay && self.delay.is_none() {
++            self.wake_poller();
++        }
++
+         Expired {
+             key: Key::new(key.index),
+             data: data.inner,
+@@ -846,6 +857,9 @@ impl<T> DelayQueue<T> {
+     /// ```
+     #[track_caller]
+     pub fn reset_at(&mut self, key: &Key, when: Instant) {
++        let prev_deadline = self.next_deadline();
++        let had_delay = self.delay.is_some();
++
+         self.remove_key(key);
+ 
+         // Normalize the deadline. Values cannot be set to expire in the past.
+@@ -857,9 +871,24 @@ impl<T> DelayQueue<T> {
+         self.insert_idx(when, *key);
+ 
+         let next_deadline = self.next_deadline();
+-        if let (Some(ref mut delay), Some(deadline)) = (&mut self.delay, next_deadline) {
+-            // This should awaken us if necessary (ie, if already expired)
+-            delay.as_mut().reset(deadline);
++        if prev_deadline != next_deadline {
++            match (next_deadline, &mut self.delay) {
++                (None, _) => self.delay = None,
++                (Some(deadline), Some(delay)) => delay.as_mut().reset(deadline),
++                (Some(deadline), None) => self.delay = Some(Box::pin(sleep_until(deadline))),
++            }
++        }
++
++        // Resetting can either move the next deadline earlier or make the item available
++        // immediately (by placing it in the `expired` queue). In both cases, make sure
++        // a pending poller is woken so it can observe the updated state.
++        let deadline_moved_earlier = match (prev_deadline, next_deadline) {
++            (Some(prev), Some(next)) => next < prev,
++            _ => false,
++        };
++
++        if self.slab[*key].expired || deadline_moved_earlier || (had_delay && self.delay.is_none()) {
++            self.wake_poller();
+         }
+     }
+ 
+@@ -1019,10 +1048,18 @@ impl<T> DelayQueue<T> {
+     /// # }
+     /// ```
+     pub fn clear(&mut self) {
++        let had_delay = self.delay.is_some();
++
+         self.slab.clear();
+         self.expired = Stack::default();
+         self.wheel = Wheel::new();
+         self.delay = None;
++
++        // Clearing cancels any outstanding timer. Wake a pending poller so it can
++        // observe the queue is now empty.
++        if had_delay {
++            self.wake_poller();
++        }
+     }
+ 
+     /// Returns the number of elements the queue can hold without reallocating.
+2026-02-12 17:49:45,477 - INFO - Grading answer for tokio-rs__tokio-6752...
+2026-02-12 17:49:45,477 - INFO - report: {'tokio-rs__tokio-6752': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': ['wake_after_remove_last'], 'failure': []}, 'PASS_TO_PASS': {'success': ['expire_second_key_when_reset_to_expire_earlier', 'compact_expire_empty', 'expire_first_key_when_reset_to_expire_earlier', 'delay_queue_poll_expired_when_empty', 'compact_change_deadline', 'compact_remove_empty', 'compact_remove_remapped_keys', 'insert_in_past_fires_immediately', 'item_expiry_greater_than_wheel', 'insert_after_ready_poll', 'insert_before_first_after_poll', 'insert_in_past_after_poll_fires_immediately', 'multi_reset', 'remove_after_compact_poll', 'remove_after_compact', 'multi_immediate_delays', 'peek', 'expires_before_last_insert', 'remove_at_timer_wheel_threshold', 'remove_entry', 'reset_entry', 'reset_earlier_after_slot_starts', 'repeatedly_reset_entry_inserted_as_expired', 'reset_first_expiring_item_to_expire_later', 'remove_expired_item', 'reset_inserted_expired', 'single_immediate_delay', 'reset_twice', 'reset_much_later', 'single_short_delay', 'multi_delay_at_start'], 'failure': ['reset_later_after_slot_starts']}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for tokio-rs__tokio-6752: resolved: False
+2026-02-12 17:49:45,477 - INFO - Attempting to stop container sweb.eval.tokio-rs__tokio-6752.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:50:03,440 - INFO - Attempting to remove container sweb.eval.tokio-rs__tokio-6752.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:50:04,348 - INFO - Container sweb.eval.tokio-rs__tokio-6752.mini-v2-final-gpt-5-2-high removed.

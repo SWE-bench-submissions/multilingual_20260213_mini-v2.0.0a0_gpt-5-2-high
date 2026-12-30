@@ -1,0 +1,117 @@
+diff --git a/internal/terraform/transform_attach_config_resource.go b/internal/terraform/transform_attach_config_resource.go
+index fd0fb5e570..d8b22893c1 100644
+--- a/internal/terraform/transform_attach_config_resource.go
++++ b/internal/terraform/transform_attach_config_resource.go
+@@ -34,6 +34,51 @@ type AttachResourceConfigTransformer struct {
+ }
+ 
+ func (t *AttachResourceConfigTransformer) Transform(g *Graph) error {
++	// "removed" blocks are scoped to the module they're declared within, but
++	// their "from" address can include additional module traversals. That makes
++	// it possible for a removed block declared in one module to target a resource
++	// that was in a different module.
++	//
++	// In particular, when a module call is removed from configuration entirely,
++	// there will no longer be any configuration node for that module path. Any
++	// resources that were inside it will still be represented in the graph as
++	// orphans (from state), and we must still be able to locate and attach any
++	// matching removed blocks so that destroy-time provisioners in those blocks
++	// can run.
++	removedByResourceAddr := make(map[string]*configs.Removed)
++	if t.Config != nil && t.Config.Root != nil {
++		t.Config.Root.DeepEach(func(c *configs.Config) {
++			if c == nil || c.Module == nil {
++				return
++			}
++			for _, r := range c.Module.Removed {
++				if r == nil || r.From == nil {
++					continue
++				}
++				crAddr, ok := r.From.RelSubject.(addrs.ConfigResource)
++				if !ok {
++					// Not for a resource at all.
++					continue
++				}
++
++				// r.From.RelSubject is a *relative* address (see addrs.RemoveTarget)
++				// that uses an absolute address type. Prefix it with the path of the
++				// module where the removed block was declared so we can compare it
++				// against graph node addresses.
++				absAddr := crAddr
++				absAddr.Module = make(addrs.Module, 0, len(c.Path)+len(crAddr.Module))
++				absAddr.Module = append(absAddr.Module, c.Path...)
++				absAddr.Module = append(absAddr.Module, crAddr.Module...)
++
++				// Configuration validation should ensure there are no duplicates, but
++				// if there are then we'll just prefer the first one we encounter.
++				key := absAddr.String()
++				if _, exists := removedByResourceAddr[key]; !exists {
++					removedByResourceAddr[key] = r
++				}
++			}
++		})
++	}
+ 
+ 	// Go through and find GraphNodeAttachResource
+ 	for _, v := range g.Vertices() {
+@@ -49,43 +94,30 @@ func (t *AttachResourceConfigTransformer) Transform(g *Graph) error {
+ 		// Get the configuration.
+ 		config := t.Config.Descendent(addr.Module)
+ 
++		hasResourceConfig := false
+ 		if config == nil {
+ 			log.Printf("[TRACE] AttachResourceConfigTransformer: %q (%T) has no configuration available", dag.VertexName(v), v)
+-			continue
+-		}
+-
+-		if r := config.Module.ResourceByAddr(addr.Resource); r != nil {
+-			log.Printf("[TRACE] AttachResourceConfigTransformer: attaching to %q (%T) config from %#v", dag.VertexName(v), v, r.DeclRange)
+-			arn.AttachResourceConfig(r, nil)
+-			if gnapmc, ok := v.(GraphNodeAttachProviderMetaConfigs); ok {
+-				log.Printf("[TRACE] AttachResourceConfigTransformer: attaching provider meta configs to %s", dag.VertexName(v))
+-				if config.Module.ProviderMetas != nil {
+-					gnapmc.AttachProviderMetaConfigs(config.Module.ProviderMetas)
+-				} else {
+-					log.Printf("[TRACE] AttachResourceConfigTransformer: no provider meta configs available to attach to %s", dag.VertexName(v))
++		} else {
++			if r := config.Module.ResourceByAddr(addr.Resource); r != nil {
++				hasResourceConfig = true
++				log.Printf("[TRACE] AttachResourceConfigTransformer: attaching to %q (%T) config from %#v", dag.VertexName(v), v, r.DeclRange)
++				arn.AttachResourceConfig(r, nil)
++				if gnapmc, ok := v.(GraphNodeAttachProviderMetaConfigs); ok {
++					log.Printf("[TRACE] AttachResourceConfigTransformer: attaching provider meta configs to %s", dag.VertexName(v))
++					if config.Module.ProviderMetas != nil {
++						gnapmc.AttachProviderMetaConfigs(config.Module.ProviderMetas)
++					} else {
++						log.Printf("[TRACE] AttachResourceConfigTransformer: no provider meta configs available to attach to %s", dag.VertexName(v))
++					}
+ 				}
+ 			}
+ 		}
+ 
+-		for _, r := range config.Module.Removed {
+-			crAddr, ok := r.From.RelSubject.(addrs.ConfigResource)
+-			if !ok {
+-				// Not for a resource at all, so can't possibly match
+-				continue
++		if !hasResourceConfig {
++			if r, ok := removedByResourceAddr[addr.String()]; ok {
++				log.Printf("[TRACE] AttachResourceConfigTransformer: attaching to %q (%T) removed block from %#v", dag.VertexName(v), v, r.DeclRange)
++				arn.AttachResourceConfig(nil, r)
+ 			}
+-			rAddr := crAddr.Resource
+-			if rAddr != addr.Resource {
+-				// Not the same resource
+-				continue
+-			}
+-
+-			log.Printf("[TRACE] AttachResourceConfigTransformer: attaching to %q (%T) removed block from %#v", dag.VertexName(v), v, r.DeclRange)
+-
+-			// Validation ensures that there can't be both a resource/data block
+-			// and a removed block referring to the same configuration, so
+-			// we can assume that this isn't clobbering a non-removed resource
+-			// configuration we already attached above.
+-			arn.AttachResourceConfig(nil, r)
+ 		}
+ 	}
+ 

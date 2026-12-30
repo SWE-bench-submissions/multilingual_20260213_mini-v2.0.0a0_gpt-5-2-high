@@ -1,0 +1,34 @@
+diff --git a/src/core/lombok/eclipse/handlers/HandleFieldDefaults.java b/src/core/lombok/eclipse/handlers/HandleFieldDefaults.java
+index 5900e7ed..8ebb3a43 100644
+--- a/src/core/lombok/eclipse/handlers/HandleFieldDefaults.java
++++ b/src/core/lombok/eclipse/handlers/HandleFieldDefaults.java
+@@ -155,6 +155,12 @@ public class HandleFieldDefaults extends EclipseASTAdapter {
+ 		}
+ 		
+ 		if (fd == null && (type.modifiers & (ClassFileConstants.AccInterface | ClassFileConstants.AccAnnotation)) != 0) return;
++		// Records cannot have non-static fields other than their components (which are implicitly
++		// private/final already). More importantly, @FieldDefaults itself is not supported on records;
++		// however, lombok.fieldDefaults.default* applies implicitly. Skip records here to avoid
++		// triggering the "@FieldDefaults is only supported on a class or an enum." error.
++		if (fd == null && isRecord(typeNode)) return;
++
+ 		
+ 		boolean defaultToPrivate = levelIsExplicit ? false : Boolean.TRUE.equals(typeNode.getAst().readConfiguration(ConfigurationKeys.FIELD_DEFAULTS_PRIVATE_EVERYWHERE));
+ 		boolean defaultToFinal = makeFinalIsExplicit ? false : Boolean.TRUE.equals(typeNode.getAst().readConfiguration(ConfigurationKeys.FIELD_DEFAULTS_FINAL_EVERYWHERE));
+diff --git a/src/core/lombok/javac/handlers/HandleFieldDefaults.java b/src/core/lombok/javac/handlers/HandleFieldDefaults.java
+index ebab67e3..d6cae5d8 100644
+--- a/src/core/lombok/javac/handlers/HandleFieldDefaults.java
++++ b/src/core/lombok/javac/handlers/HandleFieldDefaults.java
+@@ -135,6 +135,12 @@ public class HandleFieldDefaults extends JavacASTAdapter {
+ 		}
+ 		
+ 		if (fd == null && (type.mods.flags & (Flags.INTERFACE | Flags.ANNOTATION)) != 0) return;
++		// Records cannot have non-static fields other than their components (which are implicitly
++		// private/final already). More importantly, @FieldDefaults itself is not supported on records;
++		// however, lombok.fieldDefaults.default* applies implicitly. Skip records here to avoid
++		// triggering the "@FieldDefaults is only supported on a class or an enum." error.
++		if (fd == null && isRecord(typeNode)) return;
++
+ 		
+ 		boolean defaultToPrivate = levelIsExplicit ? false : Boolean.TRUE.equals(typeNode.getAst().readConfiguration(ConfigurationKeys.FIELD_DEFAULTS_PRIVATE_EVERYWHERE));
+ 		boolean defaultToFinal = makeFinalIsExplicit ? false : Boolean.TRUE.equals(typeNode.getAst().readConfiguration(ConfigurationKeys.FIELD_DEFAULTS_FINAL_EVERYWHERE));

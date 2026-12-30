@@ -1,0 +1,20 @@
+diff --git a/model/labels/labels.go b/model/labels/labels.go
+index e99824826..5fa500696 100644
+--- a/model/labels/labels.go
++++ b/model/labels/labels.go
+@@ -349,7 +349,14 @@ func (ls Labels) DropMetricName() Labels {
+ 			if i == 0 { // Make common case fast with no allocations.
+ 				return ls[1:]
+ 			}
+-			return append(ls[:i], ls[i+1:]...)
++			// Note: We must not modify the underlying array of ls in-place.
++			// Labels instances are frequently shared/reused across samples during
++			// query evaluation, and using append(ls[:i], ...) would shift elements
++			// left and corrupt other label sets backed by the same array.
++			res := make(Labels, 0, len(ls)-1)
++			res = append(res, ls[:i]...)
++			res = append(res, ls[i+1:]...)
++			return res
+ 		}
+ 	}
+ 	return ls

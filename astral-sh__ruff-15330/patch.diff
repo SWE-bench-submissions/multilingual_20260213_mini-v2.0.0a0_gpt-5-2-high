@@ -1,0 +1,157 @@
+diff --git a/crates/ruff_linter/src/rules/eradicate/rules/commented_out_code.rs b/crates/ruff_linter/src/rules/eradicate/rules/commented_out_code.rs
+index ff59462eb..04eb302d5 100644
+--- a/crates/ruff_linter/src/rules/eradicate/rules/commented_out_code.rs
++++ b/crates/ruff_linter/src/rules/eradicate/rules/commented_out_code.rs
+@@ -92,32 +92,21 @@ where
+     let mut end_offset = None;
+     let mut lines = UniversalNewlineIterator::with_offset(rest, line_end);
+ 
++    // Track whether we're inside a TOML multi-line string. A `# ///` line that appears inside a
++    // multi-line string should be treated as content, not as the end of the script metadata block.
++    let mut multiline_string = None;
++
+     while let Some(line) = lines.next() {
+         let Some(content) = script_line_content(&line) else {
+             break;
+         };
+ 
+-        if content == "///" {
+-            // > Precedence for an ending line # /// is given when the next line is not a valid
+-            // > embedded content line as described above.
+-            // > For example, the following is a single fully valid block:
+-            // > ```python
+-            // > # /// some-toml
+-            // > # embedded-csharp = """
+-            // > # /// <summary>
+-            // > # /// text
+-            // > # ///
+-            // > # /// </summary>
+-            // > # public class MyClass { }
+-            // > # """
+-            // > # ///
+-            // ````
+-            if lines.next().is_some_and(|line| is_valid_script_line(&line)) {
+-                continue;
+-            }
++        if content == "///" && multiline_string.is_none() {
+             end_offset = Some(line.full_end());
+             break;
+         }
++
++        update_toml_multiline_string_state(&mut multiline_string, content);
+     }
+ 
+     // > Unclosed blocks MUST be ignored.
+@@ -137,6 +126,102 @@ where
+     true
+ }
+ 
++#[derive(Copy, Clone, Debug, Eq, PartialEq)]
++enum TomlMultilineStringKind {
++    Basic,
++    Literal,
++}
++
++fn update_toml_multiline_string_state(
++    state: &mut Option<TomlMultilineStringKind>,
++    line: &str,
++) {
++    let bytes = line.as_bytes();
++    let mut index = 0;
++
++    // Only used while `state.is_none()`.
++    let mut in_basic_string = false;
++    let mut in_literal_string = false;
++    let mut escaped = false;
++
++    while index < bytes.len() {
++        match state {
++            None => {
++                if in_basic_string {
++                    let byte = bytes[index];
++                    if escaped {
++                        escaped = false;
++                    } else if byte == b'\\' {
++                        escaped = true;
++                    } else if byte == b'"' {
++                        in_basic_string = false;
++                    }
++                    index += 1;
++                    continue;
++                }
++
++                if in_literal_string {
++                    if bytes[index] == b'\'' {
++                        in_literal_string = false;
++                    }
++                    index += 1;
++                    continue;
++                }
++
++                match bytes[index] {
++                    // `#` starts a TOML comment, unless it appears within a string.
++                    b'#' => break,
++                    b'"' => {
++                        if bytes[index..].starts_with(b"\"\"\"") {
++                            *state = Some(TomlMultilineStringKind::Basic);
++                            index += 3;
++                            continue;
++                        }
++
++                        in_basic_string = true;
++                        escaped = false;
++                        index += 1;
++                    }
++                    b'\'' => {
++                        if bytes[index..].starts_with(b"'''") {
++                            *state = Some(TomlMultilineStringKind::Literal);
++                            index += 3;
++                            continue;
++                        }
++
++                        in_literal_string = true;
++                        index += 1;
++                    }
++                    _ => index += 1,
++                }
++            }
++            Some(TomlMultilineStringKind::Basic) => {
++                // TOML multi-line basic strings support escapes.
++                if bytes[index..].starts_with(b"\"\"\"") {
++                    *state = None;
++                    index += 3;
++                } else if bytes[index] == b'\\' {
++                    // Skip the escaped character, if any.
++                    index += 1;
++                    if index < bytes.len() {
++                        index += 1;
++                    }
++                } else {
++                    index += 1;
++                }
++            }
++            Some(TomlMultilineStringKind::Literal) => {
++                if bytes[index..].starts_with(b"'''") {
++                    *state = None;
++                    index += 3;
++                } else {
++                    index += 1;
++                }
++            }
++        }
++    }
++}
++
+ fn script_line_content(line: &str) -> Option<&str> {
+     let Some(rest) = line.strip_prefix('#') else {
+         // Not a comment
+@@ -152,9 +237,6 @@ fn script_line_content(line: &str) -> Option<&str> {
+     rest.strip_prefix(' ')
+ }
+ 
+-fn is_valid_script_line(line: &str) -> bool {
+-    script_line_content(line).is_some()
+-}
+ 
+ /// Returns `true` if line contains an own-line comment.
+ fn is_own_line_comment(line: &str) -> bool {

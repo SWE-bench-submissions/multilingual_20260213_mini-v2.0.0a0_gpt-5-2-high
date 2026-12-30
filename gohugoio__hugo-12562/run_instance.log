@@ -1,0 +1,103 @@
+2026-02-12 17:20:40,749 - INFO - Creating container for gohugoio__hugo-12562...
+2026-02-12 17:21:25,671 - INFO - Container for gohugoio__hugo-12562 created: 7e71003fbf10f63ab1eb82a97f17707cd1e8765b7b6a47f1cb85c1ebe402f062
+2026-02-12 17:21:31,472 - INFO - Container for gohugoio__hugo-12562 started: 7e71003fbf10f63ab1eb82a97f17707cd1e8765b7b6a47f1cb85c1ebe402f062
+2026-02-12 17:21:31,472 - INFO - Intermediate patch for gohugoio__hugo-12562 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/gohugoio__hugo-12562/patch.diff, now applying to container...
+2026-02-12 17:21:51,787 - INFO - >>>>> Applied Patch:
+Checking patch hugolib/content_map_page.go...
+Applied patch hugolib/content_map_page.go cleanly.
+
+2026-02-12 17:21:55,035 - INFO - Git diff before:
+diff --git a/hugolib/content_map_page.go b/hugolib/content_map_page.go
+index 66baea3d1..db652e7e5 100644
+--- a/hugolib/content_map_page.go
++++ b/hugolib/content_map_page.go
+@@ -919,6 +919,9 @@ func newPageMap(i int, s *Site, mcache *dynacache.Cache, pageTrees *pageTrees) *
+ 	m.pageReverseIndex = &contentTreeReverseIndex{
+ 		initFn: func(rm map[any]contentNodeI) {
+ 			add := func(k string, n contentNodeI) {
++				if k == "" {
++					return
++				}
+ 				existing, found := rm[k]
+ 				if found && existing != ambiguousContentNode {
+ 					rm[k] = ambiguousContentNode
+@@ -932,9 +935,27 @@ func newPageMap(i int, s *Site, mcache *dynacache.Cache, pageTrees *pageTrees) *
+ 				LockType: doctree.LockTypeRead,
+ 				Handle: func(s string, n contentNodeI, match doctree.DimensionFlag) (bool, error) {
+ 					p := n.(*pageState)
++
++					// This is used to support .Site.GetPage "mypage" lookups.
++					//
++					// Historically, this has been backed by a reverse lookup on the content
++					// file's logical base name (taking bundles into account).
++					//
++					// Content adapters create file-less pages, so we also need to index
++					// those pages using their PathInfo.
+ 					if p.File() != nil {
+ 						add(p.File().FileInfo().Meta().PathInfo.BaseNameNoIdentifier(), p)
++						return false, nil
++					}
++
++					if p.m == nil || p.m.pageConfig == nil || !p.m.pageConfig.IsFromContentAdapter {
++						return false, nil
+ 					}
++
++					if pi := p.PathInfo(); pi != nil {
++						add(pi.BaseNameNoIdentifier(), p)
++					}
++
+ 					return false, nil
+ 				},
+ 			}
+2026-02-12 17:21:55,036 - INFO - Eval script for gohugoio__hugo-12562 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/gohugoio__hugo-12562/eval.sh; copying to container...
+2026-02-12 17:26:45,828 - INFO - Test runtime: 290.75 seconds
+2026-02-12 17:26:45,828 - INFO - Test output for gohugoio__hugo-12562 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/gohugoio__hugo-12562/test_output.txt
+2026-02-12 17:26:45,880 - INFO - Git diff after:
+diff --git a/hugolib/content_map_page.go b/hugolib/content_map_page.go
+index 66baea3d1..db652e7e5 100644
+--- a/hugolib/content_map_page.go
++++ b/hugolib/content_map_page.go
+@@ -919,6 +919,9 @@ func newPageMap(i int, s *Site, mcache *dynacache.Cache, pageTrees *pageTrees) *
+ 	m.pageReverseIndex = &contentTreeReverseIndex{
+ 		initFn: func(rm map[any]contentNodeI) {
+ 			add := func(k string, n contentNodeI) {
++				if k == "" {
++					return
++				}
+ 				existing, found := rm[k]
+ 				if found && existing != ambiguousContentNode {
+ 					rm[k] = ambiguousContentNode
+@@ -932,9 +935,27 @@ func newPageMap(i int, s *Site, mcache *dynacache.Cache, pageTrees *pageTrees) *
+ 				LockType: doctree.LockTypeRead,
+ 				Handle: func(s string, n contentNodeI, match doctree.DimensionFlag) (bool, error) {
+ 					p := n.(*pageState)
++
++					// This is used to support .Site.GetPage "mypage" lookups.
++					//
++					// Historically, this has been backed by a reverse lookup on the content
++					// file's logical base name (taking bundles into account).
++					//
++					// Content adapters create file-less pages, so we also need to index
++					// those pages using their PathInfo.
+ 					if p.File() != nil {
+ 						add(p.File().FileInfo().Meta().PathInfo.BaseNameNoIdentifier(), p)
++						return false, nil
++					}
++
++					if p.m == nil || p.m.pageConfig == nil || !p.m.pageConfig.IsFromContentAdapter {
++						return false, nil
+ 					}
++
++					if pi := p.PathInfo(); pi != nil {
++						add(pi.BaseNameNoIdentifier(), p)
++					}
++
+ 					return false, nil
+ 				},
+ 			}
+2026-02-12 17:26:45,880 - INFO - Grading answer for gohugoio__hugo-12562...
+2026-02-12 17:26:45,880 - INFO - report: {'gohugoio__hugo-12562': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': [], 'failure': ['TestGetPageContentAdapterBaseIssue12561']}, 'PASS_TO_PASS': {'success': ['TestGetPageIndexIndex', 'TestGetPageRelative', 'TestGetPageIssue11883', 'TestGetPageBundleToRegular', 'TestGetPageMultilingual', 'TestGetPageIssue12120'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for gohugoio__hugo-12562: resolved: False
+2026-02-12 17:26:45,880 - INFO - Attempting to stop container sweb.eval.gohugoio__hugo-12562.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:27:08,852 - INFO - Attempting to remove container sweb.eval.gohugoio__hugo-12562.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:27:11,050 - INFO - Container sweb.eval.gohugoio__hugo-12562.mini-v2-final-gpt-5-2-high removed.

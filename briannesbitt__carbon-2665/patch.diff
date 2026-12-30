@@ -1,0 +1,78 @@
+diff --git a/src/Carbon/Traits/Rounding.php b/src/Carbon/Traits/Rounding.php
+index c991a9b0..6f0309ce 100644
+--- a/src/Carbon/Traits/Rounding.php
++++ b/src/Carbon/Traits/Rounding.php
+@@ -79,6 +79,8 @@ trait Rounding
+         $arguments = null;
+         $factor = $this->year < 0 ? -1 : 1;
+         $changes = [];
++        $scaledValue = null;
++        $scaledFactor = 1;
+ 
+         foreach ($ranges as $unit => [$minimum, $maximum]) {
+             if ($normalizedUnit === $unit) {
+@@ -86,6 +88,11 @@ trait Rounding
+                 $fraction = $precision - floor($precision);
+                 $found = true;
+ 
++                if ($function === 'floor') {
++                    $scaledValue = $this->$unit - $minimum;
++                    $scaledFactor = 1;
++                }
++
+                 continue;
+             }
+ 
+@@ -94,6 +101,12 @@ trait Rounding
+                 $factor /= $delta;
+                 $fraction *= $delta;
+                 $arguments[0] += ($this->$unit - $minimum) * $factor;
++
++                if ($function === 'floor' && $scaledValue !== null) {
++                    $scaledValue = $scaledValue * $delta + ($this->$unit - $minimum);
++                    $scaledFactor *= $delta;
++                }
++
+                 $changes[$unit] = round(
+                     $minimum + ($fraction ? $fraction * $function(($this->$unit - $minimum) / $fraction) : 0)
+                 );
+@@ -108,7 +121,38 @@ trait Rounding
+         }
+ 
+         [$value, $minimum] = $arguments;
+-        $normalizedValue = floor($function(($value - $minimum) / $precision) * $precision + $minimum);
++        $normalizedValue = null;
++
++        if ($function === 'floor' && $scaledValue !== null) {
++            $precisionInt = (int) round($precision);
++
++            if (abs($precision - $precisionInt) < 1e-12 && $precisionInt !== 0 && $scaledFactor <= intdiv(PHP_INT_MAX, abs($precisionInt))) {
++                $precisionScaled = $precisionInt * $scaledFactor;
++            } else {
++                $precisionScaled = (int) round($precision * $scaledFactor);
++            }
++
++            if ($precisionScaled !== 0) {
++                // intdiv() truncates toward 0, we need a floor division for negative values.
++                if ($scaledValue >= 0) {
++                    $steps = intdiv($scaledValue, $precisionScaled);
++                } else {
++                    $steps = -intdiv(-$scaledValue + $precisionScaled - 1, $precisionScaled);
++                }
++
++                $normalizedScaled = $steps * $precisionScaled;
++
++                if ($normalizedScaled >= 0) {
++                    $normalizedValue = intdiv($normalizedScaled, $scaledFactor) + $minimum;
++                } else {
++                    $normalizedValue = -intdiv(-$normalizedScaled + $scaledFactor - 1, $scaledFactor) + $minimum;
++                }
++            }
++        }
++
++        if ($normalizedValue === null) {
++            $normalizedValue = floor($function(($value - $minimum) / $precision) * $precision + $minimum);
++        }
+ 
+         /** @var CarbonInterface $result */
+         $result = $this->$normalizedUnit($normalizedValue);

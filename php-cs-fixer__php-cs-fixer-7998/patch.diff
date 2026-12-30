@@ -1,0 +1,50 @@
+diff --git a/src/Fixer/Casing/ConstantCaseFixer.php b/src/Fixer/Casing/ConstantCaseFixer.php
+index 14501aaf4..d0f76f0cb 100644
+--- a/src/Fixer/Casing/ConstantCaseFixer.php
++++ b/src/Fixer/Casing/ConstantCaseFixer.php
+@@ -92,12 +92,45 @@ protected function applyFix(\SplFileInfo $file, Tokens $tokens): void
+                 $this->isNeighbourAccepted($tokens, $tokens->getPrevMeaningfulToken($index))
+                 && $this->isNeighbourAccepted($tokens, $tokens->getNextMeaningfulToken($index))
+                 && !$this->isEnumCaseName($tokens, $index)
++                && !$this->isNativeConstantUsedAsClassConstantName($tokens, $index)
+             ) {
+                 $tokens[$index] = new Token([$token->getId(), $fixFunction($token->getContent())]);
+             }
+         }
+     }
+ 
++    /**
++     * Native constants (true/false/null) may also be used as class constant names.
++     *
++     * Since PHP 8.3 class constants can be typed, in such case the previous meaningful token
++     * before constant name is no longer T_CONST, which would make the fixer accidentally
++     * change the constant name.
++     */
++    private function isNativeConstantUsedAsClassConstantName(Tokens $tokens, int $index): bool
++    {
++        $nextIndex = $tokens->getNextMeaningfulToken($index);
++
++        if (null === $nextIndex || !$tokens[$nextIndex]->equals('=')) {
++            return false;
++        }
++
++        $prevConstIndex = $tokens->getPrevTokenOfKind($index, [[T_CONST]]);
++
++        if (null === $prevConstIndex) {
++            return false;
++        }
++
++        // Ensure we are still within the same const declaration statement.
++        // (e.g. skip scenarios where a previous const exists but belongs to a different statement)
++        for ($i = $prevConstIndex + 1; $i < $index; ++$i) {
++            if ($tokens[$i]->equalsAny([';', '{', '}'])) {
++                return false;
++            }
++        }
++
++        return true;
++    }
++
+     private function isNeighbourAccepted(Tokens $tokens, int $index): bool
+     {
+         static $forbiddenTokens = null;

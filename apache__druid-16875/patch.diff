@@ -1,0 +1,92 @@
+diff --git a/server/src/main/java/org/apache/druid/server/metrics/WorkerTaskCountStatsMonitor.java b/server/src/main/java/org/apache/druid/server/metrics/WorkerTaskCountStatsMonitor.java
+index bc09e95b5c..59bce70294 100644
+--- a/server/src/main/java/org/apache/druid/server/metrics/WorkerTaskCountStatsMonitor.java
++++ b/server/src/main/java/org/apache/druid/server/metrics/WorkerTaskCountStatsMonitor.java
+@@ -33,11 +33,18 @@ import java.util.Set;
+ 
+ public class WorkerTaskCountStatsMonitor extends AbstractMonitor
+ {
++  private enum Mode
++  {
++    MIDDLE_MANAGER,
++    INDEXER,
++    NONE
++  }
++
++  private final Mode mode;
+   private final WorkerTaskCountStatsProvider statsProvider;
+   private final IndexerTaskCountStatsProvider indexerStatsProvider;
+   private final String workerCategory;
+   private final String workerVersion;
+-  private final boolean isMiddleManager;
+ 
+   @Inject
+   public WorkerTaskCountStatsMonitor(
+@@ -45,35 +52,52 @@ public class WorkerTaskCountStatsMonitor extends AbstractMonitor
+       @Self Set<NodeRole> nodeRoles
+   )
+   {
+-    this.isMiddleManager = nodeRoles.contains(NodeRole.MIDDLE_MANAGER);
+-    if (isMiddleManager) {
++    // This monitor is typically enabled on workers (MiddleManager/Indexer). Peons may inherit the same
++    // 'druid.monitoring.monitors' configuration, but they do not bind WorkerTaskCountStatsProvider nor
++    // IndexerTaskCountStatsProvider. Treat such processes as a no-op to avoid failing injector creation.
++    if (nodeRoles.contains(NodeRole.MIDDLE_MANAGER)) {
++      this.mode = Mode.MIDDLE_MANAGER;
+       this.statsProvider = injector.getInstance(WorkerTaskCountStatsProvider.class);
+       this.indexerStatsProvider = null;
+       this.workerCategory = statsProvider.getWorkerCategory();
+       this.workerVersion = statsProvider.getWorkerVersion();
+-    } else {
++    } else if (nodeRoles.contains(NodeRole.INDEXER)) {
++      this.mode = Mode.INDEXER;
+       this.indexerStatsProvider = injector.getInstance(IndexerTaskCountStatsProvider.class);
+       this.statsProvider = null;
+       this.workerCategory = null;
+       this.workerVersion = null;
++    } else {
++      this.mode = Mode.NONE;
++      this.statsProvider = null;
++      this.indexerStatsProvider = null;
++      this.workerCategory = null;
++      this.workerVersion = null;
+     }
+   }
+ 
+   @Override
+   public boolean doMonitor(ServiceEmitter emitter)
+   {
+-    if (isMiddleManager) {
+-      emit(emitter, "worker/task/failed/count", statsProvider.getWorkerFailedTaskCount());
+-      emit(emitter, "worker/task/success/count", statsProvider.getWorkerSuccessfulTaskCount());
+-      emit(emitter, "worker/taskSlot/idle/count", statsProvider.getWorkerIdleTaskSlotCount());
+-      emit(emitter, "worker/taskSlot/total/count", statsProvider.getWorkerTotalTaskSlotCount());
+-      emit(emitter, "worker/taskSlot/used/count", statsProvider.getWorkerUsedTaskSlotCount());
+-    } else {
+-      emit(emitter, "worker/task/running/count", indexerStatsProvider.getWorkerRunningTasks());
+-      emit(emitter, "worker/task/assigned/count", indexerStatsProvider.getWorkerAssignedTasks());
+-      emit(emitter, "worker/task/completed/count", indexerStatsProvider.getWorkerCompletedTasks());
+-      emit(emitter, "worker/task/failed/count", indexerStatsProvider.getWorkerFailedTasks());
+-      emit(emitter, "worker/task/success/count", indexerStatsProvider.getWorkerSuccessfulTasks());
++    switch (mode) {
++      case MIDDLE_MANAGER:
++        emit(emitter, "worker/task/failed/count", statsProvider.getWorkerFailedTaskCount());
++        emit(emitter, "worker/task/success/count", statsProvider.getWorkerSuccessfulTaskCount());
++        emit(emitter, "worker/taskSlot/idle/count", statsProvider.getWorkerIdleTaskSlotCount());
++        emit(emitter, "worker/taskSlot/total/count", statsProvider.getWorkerTotalTaskSlotCount());
++        emit(emitter, "worker/taskSlot/used/count", statsProvider.getWorkerUsedTaskSlotCount());
++        break;
++      case INDEXER:
++        emit(emitter, "worker/task/running/count", indexerStatsProvider.getWorkerRunningTasks());
++        emit(emitter, "worker/task/assigned/count", indexerStatsProvider.getWorkerAssignedTasks());
++        emit(emitter, "worker/task/completed/count", indexerStatsProvider.getWorkerCompletedTasks());
++        emit(emitter, "worker/task/failed/count", indexerStatsProvider.getWorkerFailedTasks());
++        emit(emitter, "worker/task/success/count", indexerStatsProvider.getWorkerSuccessfulTasks());
++        break;
++      case NONE:
++      default:
++        // No-op.
++        break;
+     }
+     return true;
+   }

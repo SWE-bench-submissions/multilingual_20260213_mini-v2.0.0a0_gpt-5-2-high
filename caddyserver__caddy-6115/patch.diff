@@ -1,0 +1,26 @@
+diff --git a/modules/caddyhttp/reverseproxy/selectionpolicies.go b/modules/caddyhttp/reverseproxy/selectionpolicies.go
+index b56c8074..f165477e 100644
+--- a/modules/caddyhttp/reverseproxy/selectionpolicies.go
++++ b/modules/caddyhttp/reverseproxy/selectionpolicies.go
+@@ -656,10 +656,17 @@ func (s CookieHashSelection) Select(pool UpstreamPool, req *http.Request, w http
+ 			return upstream
+ 		}
+ 		http.SetCookie(w, &http.Cookie{
+-			Name:   s.Name,
+-			Value:  sha,
+-			Path:   "/",
+-			Secure: false,
++			Name:  s.Name,
++			Value: sha,
++			Path:  "/",
++
++			// Because this cookie is for infrastructure (sticky upstream selection)
++			// and not for application authentication/authorization, it is safe and
++			// desirable for it to be sent in cross-site requests. This ensures
++			// consistent upstream affinity for users arriving via third-party flows
++			// (e.g. SSO), bookmarks, etc.
++			SameSite: http.SameSiteNoneMode,
++			Secure:   true,
+ 		})
+ 		return upstream
+ 	}

@@ -1,0 +1,103 @@
+2026-02-12 17:47:21,223 - INFO - Creating container for sharkdp__bat-2260...
+2026-02-12 17:47:24,549 - INFO - Container for sharkdp__bat-2260 created: 11731be4c75e4acfe3482f42d99ab2d2240d7c02e4bd4c0c266ff3b359601eff
+2026-02-12 17:47:27,694 - INFO - Container for sharkdp__bat-2260 started: 11731be4c75e4acfe3482f42d99ab2d2240d7c02e4bd4c0c266ff3b359601eff
+2026-02-12 17:47:27,898 - INFO - Intermediate patch for sharkdp__bat-2260 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/sharkdp__bat-2260/patch.diff, now applying to container...
+2026-02-12 17:47:28,214 - INFO - >>>>> Applied Patch:
+Checking patch src/assets.rs...
+Applied patch src/assets.rs cleanly.
+
+2026-02-12 17:47:28,381 - INFO - Git diff before:
+diff --git a/src/assets.rs b/src/assets.rs
+index f87d3934..04a3e9fa 100644
+--- a/src/assets.rs
++++ b/src/assets.rs
+@@ -205,7 +205,36 @@ impl HighlightingAssets {
+     ) -> Result<SyntaxReferenceInSet> {
+         let path = path.as_ref();
+ 
+-        let syntax_match = mapping.get_syntax_for(path);
++        // Determine syntax mappings (e.g. `--map-syntax`, built-in mappings like
++        // `*.conf`) while taking ignored suffixes (e.g. `--ignored-suffix
++        // .example`) into account.
++        //
++        // We first try to match the original path. Only if that fails do we
++        // retry with stripped suffixes. This keeps existing mappings that
++        // explicitly include the ignored suffix (e.g. `*.example`) working.
++        fn get_mapping_for_path<'a>(
++            mapping: &SyntaxMapping<'a>,
++            path: &Path,
++            ignored_suffixes: &IgnoredSuffixes,
++        ) -> Result<Option<MappingTarget<'a>>> {
++            if let Some(target) = mapping.get_syntax_for(path) {
++                return Ok(Some(target));
++            }
++            let file_name = match path.file_name() {
++                Some(file_name) => file_name,
++                None => return Ok(None),
++            };
++
++            ignored_suffixes.try_with_stripped_suffix(file_name, |stripped_file_name| {
++                let stripped_path = path.with_file_name(stripped_file_name);
++                get_mapping_for_path(mapping, &stripped_path, ignored_suffixes)
++            })
++        }
++
++        // Bind the ignored suffixes to a shorter lifetime so we can apply them
++        // to arbitrary file names.
++        let ignored_suffixes: &IgnoredSuffixes = &mapping.ignored_suffixes;
++        let syntax_match = get_mapping_for_path(mapping, path, ignored_suffixes)?;
+ 
+         if let Some(MappingTarget::MapToUnknown) = syntax_match {
+             return Err(Error::UndetectedSyntax(path.to_string_lossy().into()));
+2026-02-12 17:47:28,382 - INFO - Eval script for sharkdp__bat-2260 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/sharkdp__bat-2260/eval.sh; copying to container...
+2026-02-12 17:48:58,201 - INFO - Test runtime: 89.77 seconds
+2026-02-12 17:48:58,202 - INFO - Test output for sharkdp__bat-2260 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/sharkdp__bat-2260/test_output.txt
+2026-02-12 17:48:58,254 - INFO - Git diff after:
+diff --git a/src/assets.rs b/src/assets.rs
+index f87d3934..04a3e9fa 100644
+--- a/src/assets.rs
++++ b/src/assets.rs
+@@ -205,7 +205,36 @@ impl HighlightingAssets {
+     ) -> Result<SyntaxReferenceInSet> {
+         let path = path.as_ref();
+ 
+-        let syntax_match = mapping.get_syntax_for(path);
++        // Determine syntax mappings (e.g. `--map-syntax`, built-in mappings like
++        // `*.conf`) while taking ignored suffixes (e.g. `--ignored-suffix
++        // .example`) into account.
++        //
++        // We first try to match the original path. Only if that fails do we
++        // retry with stripped suffixes. This keeps existing mappings that
++        // explicitly include the ignored suffix (e.g. `*.example`) working.
++        fn get_mapping_for_path<'a>(
++            mapping: &SyntaxMapping<'a>,
++            path: &Path,
++            ignored_suffixes: &IgnoredSuffixes,
++        ) -> Result<Option<MappingTarget<'a>>> {
++            if let Some(target) = mapping.get_syntax_for(path) {
++                return Ok(Some(target));
++            }
++            let file_name = match path.file_name() {
++                Some(file_name) => file_name,
++                None => return Ok(None),
++            };
++
++            ignored_suffixes.try_with_stripped_suffix(file_name, |stripped_file_name| {
++                let stripped_path = path.with_file_name(stripped_file_name);
++                get_mapping_for_path(mapping, &stripped_path, ignored_suffixes)
++            })
++        }
++
++        // Bind the ignored suffixes to a shorter lifetime so we can apply them
++        // to arbitrary file names.
++        let ignored_suffixes: &IgnoredSuffixes = &mapping.ignored_suffixes;
++        let syntax_match = get_mapping_for_path(mapping, path, ignored_suffixes)?;
+ 
+         if let Some(MappingTarget::MapToUnknown) = syntax_match {
+             return Err(Error::UndetectedSyntax(path.to_string_lossy().into()));
+2026-02-12 17:48:58,254 - INFO - Grading answer for sharkdp__bat-2260...
+2026-02-12 17:48:58,255 - INFO - report: {'sharkdp__bat-2260': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['map_syntax_and_ignored_suffix_work_together'], 'failure': []}, 'PASS_TO_PASS': {'success': ['no_first_line_fallback_when_mapping_to_invalid_syntax', 'do_not_detect_different_syntax_for_stdin_and_files', 'all_global_git_config_locations_syntax_mapping_work'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sharkdp__bat-2260: resolved: True
+2026-02-12 17:48:58,255 - INFO - Attempting to stop container sweb.eval.sharkdp__bat-2260.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:49:17,242 - INFO - Attempting to remove container sweb.eval.sharkdp__bat-2260.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:49:19,001 - INFO - Container sweb.eval.sharkdp__bat-2260.mini-v2-final-gpt-5-2-high removed.

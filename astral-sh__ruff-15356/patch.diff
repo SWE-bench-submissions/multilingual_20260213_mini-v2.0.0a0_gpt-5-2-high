@@ -1,0 +1,207 @@
+diff --git a/crates/ruff_linter/src/rules/pycodestyle/rules/logical_lines/mod.rs b/crates/ruff_linter/src/rules/pycodestyle/rules/logical_lines/mod.rs
+index 9c4e1c0e5..4cbc3c634 100644
+--- a/crates/ruff_linter/src/rules/pycodestyle/rules/logical_lines/mod.rs
++++ b/crates/ruff_linter/src/rules/pycodestyle/rules/logical_lines/mod.rs
+@@ -524,40 +524,104 @@ impl DefinitionState {
+     }
+ 
+     fn visit_token_kind(&mut self, token_kind: TokenKind) {
+-        let type_params_state_mut = match self {
+-            Self::InClass(type_params_state)
+-            | Self::InFunction(type_params_state)
+-            | Self::InTypeAlias(type_params_state) => type_params_state,
+-            Self::NotInDefinition => return,
+-        };
+-        match token_kind {
+-            TokenKind::Lpar if type_params_state_mut.before_type_params() => {
+-                *type_params_state_mut = TypeParamsState::TypeParamsEnded;
+-            }
+-            TokenKind::Lsqb => match type_params_state_mut {
+-                TypeParamsState::TypeParamsEnded => {}
+-                TypeParamsState::BeforeTypeParams => {
+-                    *type_params_state_mut = TypeParamsState::InTypeParams {
+-                        inner_square_brackets: 0,
+-                    };
++        match self {
++            Self::InClass(type_params_state) => match token_kind {
++                // If this class has bases, then it has no type parameters.
++                TokenKind::Lpar if type_params_state.before_type_params() => {
++                    *type_params_state = TypeParamsState::TypeParamsEnded;
+                 }
+-                TypeParamsState::InTypeParams {
+-                    inner_square_brackets,
+-                } => *inner_square_brackets += 1,
++                // If the class statement ends, then it has no type parameters.
++                TokenKind::Colon if type_params_state.before_type_params() => {
++                    *type_params_state = TypeParamsState::TypeParamsEnded;
++                }
++                TokenKind::Lsqb => match type_params_state {
++                    TypeParamsState::TypeParamsEnded => {}
++                    TypeParamsState::BeforeTypeParams => {
++                        *type_params_state = TypeParamsState::InTypeParams {
++                            inner_square_brackets: 0,
++                        };
++                    }
++                    TypeParamsState::InTypeParams {
++                        inner_square_brackets,
++                    } => *inner_square_brackets += 1,
++                },
++                TokenKind::Rsqb => {
++                    if let TypeParamsState::InTypeParams {
++                        inner_square_brackets,
++                    } = type_params_state
++                    {
++                        if *inner_square_brackets == 0 {
++                            *type_params_state = TypeParamsState::TypeParamsEnded;
++                        } else {
++                            *inner_square_brackets -= 1;
++                        }
++                    }
++                }
++                _ => {}
+             },
+-            TokenKind::Rsqb => {
+-                if let TypeParamsState::InTypeParams {
+-                    inner_square_brackets,
+-                } = type_params_state_mut
+-                {
+-                    if *inner_square_brackets == 0 {
+-                        *type_params_state_mut = TypeParamsState::TypeParamsEnded;
+-                    } else {
+-                        *inner_square_brackets -= 1;
++            Self::InFunction(type_params_state) => match token_kind {
++                // If this is the function's parameter list, then it has no type parameters.
++                TokenKind::Lpar if type_params_state.before_type_params() => {
++                    *type_params_state = TypeParamsState::TypeParamsEnded;
++                }
++                TokenKind::Lsqb => match type_params_state {
++                    TypeParamsState::TypeParamsEnded => {}
++                    TypeParamsState::BeforeTypeParams => {
++                        *type_params_state = TypeParamsState::InTypeParams {
++                            inner_square_brackets: 0,
++                        };
++                    }
++                    TypeParamsState::InTypeParams {
++                        inner_square_brackets,
++                    } => *inner_square_brackets += 1,
++                },
++                TokenKind::Rsqb => {
++                    if let TypeParamsState::InTypeParams {
++                        inner_square_brackets,
++                    } = type_params_state
++                    {
++                        if *inner_square_brackets == 0 {
++                            *type_params_state = TypeParamsState::TypeParamsEnded;
++                        } else {
++                            *inner_square_brackets -= 1;
++                        }
+                     }
+                 }
+-            }
+-            _ => {}
++                _ => {}
++            },
++            Self::InTypeAlias(type_params_state) => match token_kind {
++                // Type aliases use `=` to separate the name (and optional type parameters) from the
++                // right-hand side. Brackets after the `=` are part of the alias value and should
++                // not be interpreted as type parameters.
++                TokenKind::Equal if type_params_state.before_type_params() => {
++                    *type_params_state = TypeParamsState::TypeParamsEnded;
++                }
++                TokenKind::Lsqb => match type_params_state {
++                    TypeParamsState::TypeParamsEnded => {}
++                    TypeParamsState::BeforeTypeParams => {
++                        *type_params_state = TypeParamsState::InTypeParams {
++                            inner_square_brackets: 0,
++                        };
++                    }
++                    TypeParamsState::InTypeParams {
++                        inner_square_brackets,
++                    } => *inner_square_brackets += 1,
++                },
++                TokenKind::Rsqb => {
++                    if let TypeParamsState::InTypeParams {
++                        inner_square_brackets,
++                    } = type_params_state
++                    {
++                        if *inner_square_brackets == 0 {
++                            *type_params_state = TypeParamsState::TypeParamsEnded;
++                        } else {
++                            *inner_square_brackets -= 1;
++                        }
++                    }
++                }
++                _ => {}
++            },
++            Self::NotInDefinition => return,
+         }
+     }
+ }
+diff --git a/crates/ruff_linter/src/rules/pycodestyle/rules/logical_lines/whitespace_around_named_parameter_equals.rs b/crates/ruff_linter/src/rules/pycodestyle/rules/logical_lines/whitespace_around_named_parameter_equals.rs
+index b4d6d4bac..16c2b972f 100644
+--- a/crates/ruff_linter/src/rules/pycodestyle/rules/logical_lines/whitespace_around_named_parameter_equals.rs
++++ b/crates/ruff_linter/src/rules/pycodestyle/rules/logical_lines/whitespace_around_named_parameter_equals.rs
+@@ -123,37 +123,40 @@ pub(crate) fn whitespace_around_named_parameter_equals(
+                 if definition_state.in_type_params() || (parens > 0 && fstrings == 0) =>
+             {
+                 if definition_state.in_type_params() || (annotated_func_arg && parens == 1) {
+-                    let start = token.start();
+-                    if start == prev_end && prev_end != TextSize::new(0) {
+-                        let mut diagnostic =
+-                            Diagnostic::new(MissingWhitespaceAroundParameterEquals, token.range);
+-                        diagnostic.set_fix(Fix::safe_edit(Edit::insertion(
+-                            " ".to_string(),
+-                            token.start(),
+-                        )));
+-                        context.push_diagnostic(diagnostic);
+-                    }
++                    let missing_before = token.start() == prev_end && prev_end != TextSize::new(0);
+ 
++                    let mut missing_after = false;
+                     while let Some(next) = iter.peek() {
+                         if next.kind() == TokenKind::NonLogicalNewline {
+                             iter.next();
+                         } else {
+-                            let next_start = next.start();
+-
+-                            if next_start == token.end() {
+-                                let mut diagnostic = Diagnostic::new(
+-                                    MissingWhitespaceAroundParameterEquals,
+-                                    token.range,
+-                                );
+-                                diagnostic.set_fix(Fix::safe_edit(Edit::insertion(
+-                                    " ".to_string(),
+-                                    token.end(),
+-                                )));
+-                                context.push_diagnostic(diagnostic);
+-                            }
++                            missing_after = next.start() == token.end();
+                             break;
+                         }
+                     }
++
++                    if missing_before || missing_after {
++                        let mut diagnostic =
++                            Diagnostic::new(MissingWhitespaceAroundParameterEquals, token.range);
++
++                        diagnostic.set_fix(match (missing_before, missing_after) {
++                            (true, true) => Fix::safe_edits(
++                                Edit::insertion(" ".to_string(), token.start()),
++                                [Edit::insertion(" ".to_string(), token.end())],
++                            ),
++                            (true, false) => {
++                                Fix::safe_edit(Edit::insertion(" ".to_string(), token.start()))
++                            }
++                            (false, true) => {
++                                Fix::safe_edit(Edit::insertion(" ".to_string(), token.end()))
++                            }
++                            (false, false) => unreachable!(
++                                "Expected `missing_before` or `missing_after` to be true"
++                            ),
++                        });
++
++                        context.push_diagnostic(diagnostic);
++                    }
+                 } else {
+                     // If there's space between the preceding token and the equals sign, report it.
+                     if token.start() != prev_end {

@@ -1,0 +1,31 @@
+diff --git a/lib/rubocop/cop/style/safe_navigation.rb b/lib/rubocop/cop/style/safe_navigation.rb
+index 65d59776c..5f8982736 100644
+--- a/lib/rubocop/cop/style/safe_navigation.rb
++++ b/lib/rubocop/cop/style/safe_navigation.rb
+@@ -312,11 +312,22 @@ module RuboCop
+         end
+ 
+         def chain_length(method_chain, method)
+-          method.each_ancestor(:send).inject(0) do |total, ancestor|
+-            break total + 1 if ancestor == method_chain
+-
+-            total + 1
++          # Count the number of method calls (both `send` and `csend`) between the
++          # checked receiver and the end of the call chain.
++          #
++          # This is used to avoid turning e.g. `foo && foo.bar.baz` into a long
++          # safe navigation chain. Make sure we count existing safe navigation
++          # calls as well (see https://github.com/rubocop/rubocop/issues/13171).
++          method_chain = strip_begin(method_chain)
++          method_chain = method_chain.send_node if method_chain&.block_type?
++
++          length = 0
++          method.each_ancestor do |ancestor|
++            length += 1 if ancestor.call_type?
++            break if ancestor == method_chain
+           end
++
++          length
+         end
+ 
+         def unsafe_method_used?(method_chain, method)

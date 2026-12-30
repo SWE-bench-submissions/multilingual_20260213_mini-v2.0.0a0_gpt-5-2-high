@@ -1,0 +1,137 @@
+diff --git a/src/create-element.js b/src/create-element.js
+index 66898b22..b163d292 100644
+--- a/src/create-element.js
++++ b/src/create-element.js
+@@ -62,6 +62,7 @@ export function createVNode(type, props, key, ref, original) {
+ 		props,
+ 		key,
+ 		ref,
++		_refCleanup: null,
+ 		_children: null,
+ 		_parent: null,
+ 		_depth: 0,
+diff --git a/src/diff/children.js b/src/diff/children.js
+index 1e44c5ca..c534dfa8 100644
+--- a/src/diff/children.js
++++ b/src/diff/children.js
+@@ -97,15 +97,17 @@ export function diffChildren(
+ 
+ 		// Adjust DOM nodes
+ 		newDom = childVNode._dom;
+-		if (childVNode.ref && oldVNode.ref != childVNode.ref) {
++		if (oldVNode.ref != childVNode.ref) {
+ 			if (oldVNode.ref) {
+-				applyRef(oldVNode.ref, null, childVNode);
++				applyRef(oldVNode.ref, null, oldVNode);
++			}
++			if (childVNode.ref) {
++				refQueue.push(
++					childVNode.ref,
++					childVNode._component || newDom,
++					childVNode
++				);
+ 			}
+-			refQueue.push(
+-				childVNode.ref,
+-				childVNode._component || newDom,
+-				childVNode
+-			);
+ 		}
+ 
+ 		if (firstChildDom == null && newDom != null) {
+diff --git a/src/diff/index.js b/src/diff/index.js
+index 34d38028..2a3dd63c 100644
+--- a/src/diff/index.js
++++ b/src/diff/index.js
+@@ -56,6 +56,11 @@ export function diff(
+ 		excessDomChildren = [oldDom];
+ 	}
+ 
++	// Preserve callback ref cleanup functions across renders when the ref is unchanged
++	if (newVNode.ref == oldVNode.ref) {
++		newVNode._refCleanup = oldVNode._refCleanup || null;
++	}
++
+ 	if ((tmp = options._diff)) tmp(newVNode);
+ 
+ 	outer: if (typeof newType == 'function') {
+@@ -560,8 +565,25 @@ function diffElementNodes(
+  */
+ export function applyRef(ref, value, vnode) {
+ 	try {
+-		if (typeof ref == 'function') ref(value);
+-		else ref.current = value;
++		if (typeof ref == 'function') {
++			// If the ref callback previously returned a cleanup function, invoke it
++			// before updating/clearing the ref.
++			const cleanup = vnode._refCleanup;
++			if (cleanup) {
++				vnode._refCleanup = null;
++				cleanup();
++			}
++
++			if (value != null) {
++				const nextCleanup = ref(value);
++				vnode._refCleanup = typeof nextCleanup == 'function' ? nextCleanup : null;
++			} else if (!cleanup) {
++				// Backwards compat: only call the ref with null if no cleanup function was returned
++				ref(null);
++			}
++		} else {
++			ref.current = value;
++		}
+ 	} catch (e) {
+ 		options._catchError(e, vnode);
+ 	}
+@@ -580,7 +602,7 @@ export function unmount(vnode, parentVNode, skipRemove) {
+ 
+ 	if ((r = vnode.ref)) {
+ 		if (!r.current || r.current === vnode._dom) {
+-			applyRef(r, null, parentVNode);
++			applyRef(r, null, vnode);
+ 		}
+ 	}
+ 
+@@ -614,7 +636,7 @@ export function unmount(vnode, parentVNode, skipRemove) {
+ 
+ 	// Must be set to `undefined` to properly clean up `_nextDom`
+ 	// for which `null` is a valid value. See comment in `create-element.js`
+-	vnode._component = vnode._parent = vnode._dom = vnode._nextDom = undefined;
++	vnode._component = vnode._parent = vnode._dom = vnode._nextDom = vnode._refCleanup = undefined;
+ }
+ 
+ /** The `.render()` method for a PFC backing instance. */
+diff --git a/src/index.d.ts b/src/index.d.ts
+index 269e242b..721f4153 100644
+--- a/src/index.d.ts
++++ b/src/index.d.ts
+@@ -38,7 +38,7 @@ export interface VNode<P = {}> {
+ export type Key = string | number | any;
+ 
+ export type RefObject<T> = { current: T | null };
+-export type RefCallback<T> = (instance: T | null) => void;
++export type RefCallback<T> = (instance: T | null) => void | (() => void);
+ export type Ref<T> = RefObject<T> | RefCallback<T> | null;
+ 
+ export type ComponentChild =
+diff --git a/src/internal.d.ts b/src/internal.d.ts
+index ab03abc6..53723f73 100644
+--- a/src/internal.d.ts
++++ b/src/internal.d.ts
+@@ -126,7 +126,7 @@ declare global {
+ 	// We use the `current` property to differentiate between the two kinds of Refs so
+ 	// internally we'll define `current` on both to make TypeScript happy
+ 	type RefObject<T> = { current: T | null };
+-	type RefCallback<T> = { (instance: T | null): void; current: undefined };
++	type RefCallback<T> = { (instance: T | null): void | (() => void); current: undefined };
+ 	type Ref<T> = RefObject<T> | RefCallback<T>;
+ 
+ 	export interface VNode<P = {}> extends preact.VNode<P> {
+@@ -135,6 +135,7 @@ declare global {
+ 		type: (string & { defaultProps: undefined }) | ComponentType<P>;
+ 		props: P & { children: ComponentChildren };
+ 		ref?: Ref<any> | null;
++		_refCleanup: (() => void) | null;
+ 		_children: Array<VNode<any>> | null;
+ 		_parent: VNode | null;
+ 		_depth: number | null;

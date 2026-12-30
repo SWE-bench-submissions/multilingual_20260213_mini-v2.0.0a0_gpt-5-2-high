@@ -1,0 +1,243 @@
+2026-02-12 17:33:10,612 - INFO - Creating container for jordansissel__fpm-1829...
+2026-02-12 17:33:20,095 - INFO - Container for jordansissel__fpm-1829 created: ac5f8640f836b71fa3665886a14fbe3331948fa16835b1e7e76ded60b2e8792a
+2026-02-12 17:33:24,289 - INFO - Container for jordansissel__fpm-1829 started: ac5f8640f836b71fa3665886a14fbe3331948fa16835b1e7e76ded60b2e8792a
+2026-02-12 17:33:24,289 - INFO - Intermediate patch for jordansissel__fpm-1829 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/jordansissel__fpm-1829/patch.diff, now applying to container...
+2026-02-12 17:33:31,404 - INFO - >>>>> Applied Patch:
+Checking patch lib/fpm/package/deb.rb...
+Applied patch lib/fpm/package/deb.rb cleanly.
+
+2026-02-12 17:33:32,209 - INFO - Git diff before:
+diff --git a/lib/fpm/package/deb.rb b/lib/fpm/package/deb.rb
+index 93d9e4d..eb483ed 100644
+--- a/lib/fpm/package/deb.rb
++++ b/lib/fpm/package/deb.rb
+@@ -775,6 +775,8 @@ class FPM::Package::Deb < FPM::Package
+   end # def fix_dependency
+ 
+   def fix_provides(provides)
++    provides = provides.to_s.strip
++
+     name_re = /^[^ \(]+/
+     name = provides[name_re]
+     if name =~ /[A-Z]/
+@@ -789,13 +791,96 @@ class FPM::Package::Deb < FPM::Package
+       provides = provides.gsub("_", "-")
+     end
+ 
+-    if m = provides.match(/^([A-Za-z0-9_-]+)\s*=\s*(\d+.*$)/)
++    # Debian Provides entries can optionally include a version, but only in the
++    # exact-equality form: 'name (= version)'.
++    # Ref: https://www.debian.org/doc/debian-policy/ch-relationships.html#id9
++
++    # Normalize 'name = version' into 'name (= version)'
++    if (m = provides.match(/^([^\s\(]+)\s*=\s*(.+)$/))
+       logger.warn("Replacing 'provides' entry #{provides} with syntax 'name (= version)'")
+-      provides = "#{m[1]} (= #{m[2]})"
++      provides = "#{m[1]} (= #{m[2].strip})"
++    end
++
++    # Reject/normalize any 'name OP version' syntax without parentheses.
++    if provides !~ /[\(\)]/ && provides =~ /\s/
++      m = provides.match(/^([^\s\(]+)\s+(<<|<=|=|>=|>>|<|>)\s+(.+)$/)
++      if m
++        pname, op, version = m.captures
++        if op == "="
++          logger.warn("Replacing 'provides' entry #{provides} with syntax 'name (= version)'")
++          provides = "#{pname} (= #{version.strip})"
++        else
++          raise FPM::InvalidPackageConfiguration,
++                "Invalid deb Provides entry '#{provides}': versioned Provides only support '=' (exact version), not '#{op}'."
++        end
++      end
+     end
++
++    # Validate any parenthesized Provides relationship.
++    if provides.include?("(") || provides.include?(")")
++      m = provides.match(/^([^\s\(]+)\s*\(\s*(<<|<=|=|>=|>>|<|>)\s*([^\)]+)\s*\)\s*$/)
++      if m
++        _pname, op, version = m.captures
++        if op != "="
++          raise FPM::InvalidPackageConfiguration,
++                "Invalid deb Provides entry '#{provides}': versioned Provides only support '=' (exact version), not '#{op}'."
++        end
++        validate_debian_version_string!(version, provides)
++      else
++        raise FPM::InvalidPackageConfiguration,
++              "Invalid deb Provides entry '#{provides}': expected 'name' or 'name (= version)'."
++      end
++    end
++
+     return provides.rstrip
+   end
+ 
++  def validate_debian_version_string!(version, context)
++    version = version.to_s.strip
++    if version.empty?
++      raise FPM::InvalidPackageConfiguration, "Invalid deb Provides entry '#{context}': version is empty."
++    end
++
++    # Debian version format: [epoch:]upstream_version[-debian_revision]
++    # * epoch is an unsigned integer
++    # * upstream_version must start with a digit
++    # * debian_revision (if present) must not contain '-' characters
++    rest = version
++    if version.include?(":")
++      epoch, rest = version.split(":", 2)
++      if epoch !~ /^[0-9]+$/
++        raise FPM::InvalidPackageConfiguration,
++              "Invalid Debian version '#{version}' in '#{context}': invalid epoch '#{epoch}'."
++      end
++    end
++
++    upstream = rest
++    revision = nil
++    if rest.include?("-")
++      left, sep, right = rest.rpartition("-")
++      if sep == "-"
++        upstream = left
++        revision = right
++      end
++    end
++
++    if !revision.nil?
++      if revision.empty? || revision.include?("-")
++        raise FPM::InvalidPackageConfiguration,
++              "Invalid Debian version '#{version}' in '#{context}': invalid debian revision '#{revision}'."
++      end
++      if revision !~ /^[A-Za-z0-9.+~]+$/
++        raise FPM::InvalidPackageConfiguration,
++              "Invalid Debian version '#{version}' in '#{context}': debian revision '#{revision}' contains invalid characters."
++      end
++    end
++
++    if upstream !~ /^[0-9][A-Za-z0-9.+:~\-]*$/
++      raise FPM::InvalidPackageConfiguration,
++            "Invalid Debian version '#{version}' in '#{context}': upstream version '#{upstream}' contains invalid characters or does not start with a digit."
++    end
++  end
++
+   def control_path(path=nil)
+     @control_path ||= build_path("control")
+     FileUtils.mkdir(@control_path) if !File.directory?(@control_path)
+2026-02-12 17:33:32,209 - INFO - Eval script for jordansissel__fpm-1829 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/jordansissel__fpm-1829/eval.sh; copying to container...
+2026-02-12 17:34:01,489 - INFO - Test runtime: 29.22 seconds
+2026-02-12 17:34:01,489 - INFO - Test output for jordansissel__fpm-1829 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/jordansissel__fpm-1829/test_output.txt
+2026-02-12 17:34:01,531 - INFO - Git diff after:
+diff --git a/lib/fpm/package/deb.rb b/lib/fpm/package/deb.rb
+index 93d9e4d..eb483ed 100644
+--- a/lib/fpm/package/deb.rb
++++ b/lib/fpm/package/deb.rb
+@@ -775,6 +775,8 @@ class FPM::Package::Deb < FPM::Package
+   end # def fix_dependency
+ 
+   def fix_provides(provides)
++    provides = provides.to_s.strip
++
+     name_re = /^[^ \(]+/
+     name = provides[name_re]
+     if name =~ /[A-Z]/
+@@ -789,13 +791,96 @@ class FPM::Package::Deb < FPM::Package
+       provides = provides.gsub("_", "-")
+     end
+ 
+-    if m = provides.match(/^([A-Za-z0-9_-]+)\s*=\s*(\d+.*$)/)
++    # Debian Provides entries can optionally include a version, but only in the
++    # exact-equality form: 'name (= version)'.
++    # Ref: https://www.debian.org/doc/debian-policy/ch-relationships.html#id9
++
++    # Normalize 'name = version' into 'name (= version)'
++    if (m = provides.match(/^([^\s\(]+)\s*=\s*(.+)$/))
+       logger.warn("Replacing 'provides' entry #{provides} with syntax 'name (= version)'")
+-      provides = "#{m[1]} (= #{m[2]})"
++      provides = "#{m[1]} (= #{m[2].strip})"
++    end
++
++    # Reject/normalize any 'name OP version' syntax without parentheses.
++    if provides !~ /[\(\)]/ && provides =~ /\s/
++      m = provides.match(/^([^\s\(]+)\s+(<<|<=|=|>=|>>|<|>)\s+(.+)$/)
++      if m
++        pname, op, version = m.captures
++        if op == "="
++          logger.warn("Replacing 'provides' entry #{provides} with syntax 'name (= version)'")
++          provides = "#{pname} (= #{version.strip})"
++        else
++          raise FPM::InvalidPackageConfiguration,
++                "Invalid deb Provides entry '#{provides}': versioned Provides only support '=' (exact version), not '#{op}'."
++        end
++      end
+     end
++
++    # Validate any parenthesized Provides relationship.
++    if provides.include?("(") || provides.include?(")")
++      m = provides.match(/^([^\s\(]+)\s*\(\s*(<<|<=|=|>=|>>|<|>)\s*([^\)]+)\s*\)\s*$/)
++      if m
++        _pname, op, version = m.captures
++        if op != "="
++          raise FPM::InvalidPackageConfiguration,
++                "Invalid deb Provides entry '#{provides}': versioned Provides only support '=' (exact version), not '#{op}'."
++        end
++        validate_debian_version_string!(version, provides)
++      else
++        raise FPM::InvalidPackageConfiguration,
++              "Invalid deb Provides entry '#{provides}': expected 'name' or 'name (= version)'."
++      end
++    end
++
+     return provides.rstrip
+   end
+ 
++  def validate_debian_version_string!(version, context)
++    version = version.to_s.strip
++    if version.empty?
++      raise FPM::InvalidPackageConfiguration, "Invalid deb Provides entry '#{context}': version is empty."
++    end
++
++    # Debian version format: [epoch:]upstream_version[-debian_revision]
++    # * epoch is an unsigned integer
++    # * upstream_version must start with a digit
++    # * debian_revision (if present) must not contain '-' characters
++    rest = version
++    if version.include?(":")
++      epoch, rest = version.split(":", 2)
++      if epoch !~ /^[0-9]+$/
++        raise FPM::InvalidPackageConfiguration,
++              "Invalid Debian version '#{version}' in '#{context}': invalid epoch '#{epoch}'."
++      end
++    end
++
++    upstream = rest
++    revision = nil
++    if rest.include?("-")
++      left, sep, right = rest.rpartition("-")
++      if sep == "-"
++        upstream = left
++        revision = right
++      end
++    end
++
++    if !revision.nil?
++      if revision.empty? || revision.include?("-")
++        raise FPM::InvalidPackageConfiguration,
++              "Invalid Debian version '#{version}' in '#{context}': invalid debian revision '#{revision}'."
++      end
++      if revision !~ /^[A-Za-z0-9.+~]+$/
++        raise FPM::InvalidPackageConfiguration,
++              "Invalid Debian version '#{version}' in '#{context}': debian revision '#{revision}' contains invalid characters."
++      end
++    end
++
++    if upstream !~ /^[0-9][A-Za-z0-9.+:~\-]*$/
++      raise FPM::InvalidPackageConfiguration,
++            "Invalid Debian version '#{version}' in '#{context}': upstream version '#{upstream}' contains invalid characters or does not start with a digit."
++    end
++  end
++
+   def control_path(path=nil)
+     @control_path ||= build_path("control")
+     FileUtils.mkdir(@control_path) if !File.directory?(@control_path)
+2026-02-12 17:34:01,531 - INFO - Grading answer for jordansissel__fpm-1829...
+2026-02-12 17:34:01,532 - INFO - report: {'jordansissel__fpm-1829': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': ["should reject 'hello = world'", "should reject 'hello ()'", "should reject 'hello (>)'", "should reject 'hello (1234)'", "should reject 'foo (<< 1.0.0-54)'"], 'failure': ["should reject 'this is not valid'"]}, 'PASS_TO_PASS': {'success': ['should convert x86_64 to amd64', 'should convert aarch64 to arm64', 'should convert noarch to all', 'should default to native', 'should default to nil', "should default to 'extra'", 'should be nil by default', 'should have a default output usable as a filename', 'should not include iteration if it is nil', 'should lowercase the package name', 'should replace underscores with dashes in the package name', 'should replace spaces with dashes in the package name', 'should have the requested meta file in the control archive', 'should have the requested triggers in the triggers file', 'should have the correct name', 'should have the correct version', 'should have the correct iteration', 'should have the correct epoch', 'should have the correct dependencies', 'should fix capitalization and underscores-to-dashes (#591)', "should have the correct 'epoch:version-iteration'", 'should have the correct priority', 'should have the correct dependency list', 'should have the correct replaces list', 'should have the correct build dependency list', "should have a custom field 'foo: bar'", 'should have the correct Conflicts', 'should have the correct Breaks', 'should have no dependencies', "should set the user for the package's data files", "should set the group for the package's data files", "should not set the user or group for the package's data files if :deb_use_file_permissions? is not nil", "should accept 'libc'", "should accept 'libc (= 6)'", "should accept 'bar (= 1:1.0)'", "should accept 'bar (= 1:1.0-1)'", "should accept 'foo (= 1.0.0-54)'", 'it should output bit-for-bit identical packages', 'should use bz2 for data and control files', 'should use xz for data and control files', 'should use gz for data and control files'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for jordansissel__fpm-1829: resolved: False
+2026-02-12 17:34:01,532 - INFO - Attempting to stop container sweb.eval.jordansissel__fpm-1829.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:34:30,133 - INFO - Attempting to remove container sweb.eval.jordansissel__fpm-1829.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:34:36,037 - INFO - Container sweb.eval.jordansissel__fpm-1829.mini-v2-final-gpt-5-2-high removed.

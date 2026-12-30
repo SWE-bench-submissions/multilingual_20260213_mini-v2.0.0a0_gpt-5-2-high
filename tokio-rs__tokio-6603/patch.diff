@@ -1,0 +1,45 @@
+diff --git a/tokio/src/sync/mpsc/chan.rs b/tokio/src/sync/mpsc/chan.rs
+index d8838242..04dec911 100644
+--- a/tokio/src/sync/mpsc/chan.rs
++++ b/tokio/src/sync/mpsc/chan.rs
+@@ -269,8 +269,8 @@ impl<T, S: Semaphore> Rx<T, S> {
+     }
+ 
+     pub(crate) fn is_empty(&self) -> bool {
+-        self.inner.rx_fields.with(|rx_fields_ptr| {
+-            let rx_fields = unsafe { &*rx_fields_ptr };
++        self.inner.rx_fields.with_mut(|rx_fields_ptr| {
++            let rx_fields = unsafe { &mut *rx_fields_ptr };
+             rx_fields.list.is_empty(&self.inner.tx)
+         })
+     }
+diff --git a/tokio/src/sync/mpsc/list.rs b/tokio/src/sync/mpsc/list.rs
+index 90d9b828..77d05179 100644
+--- a/tokio/src/sync/mpsc/list.rs
++++ b/tokio/src/sync/mpsc/list.rs
+@@ -239,10 +239,21 @@ impl<T> fmt::Debug for Tx<T> {
+ }
+ 
+ impl<T> Rx<T> {
+-    pub(crate) fn is_empty(&self, tx: &Tx<T>) -> bool {
+-        let block = unsafe { self.head.as_ref() };
+-        if block.has_value(self.index) {
+-            return false;
++    pub(crate) fn is_empty(&mut self, tx: &Tx<T>) -> bool {
++        // `self.head` is advanced lazily by `pop()`. This means callers may observe
++        // `self.index` pointing at the first slot of the next block while `self.head`
++        // still points at the previous block.
++        //
++        // In that case, checking `has_value(self.index)` on the stale head would
++        // incorrectly inspect the previous block at offset 0, which is often still
++        // marked as ready, and thus report `!is_empty` even when `len() == 0`.
++        let head_is_current = self.try_advancing_head();
++
++        if head_is_current {
++            let block = unsafe { self.head.as_ref() };
++            if block.has_value(self.index) {
++                return false;
++            }
+         }
+ 
+         // It is possible that a block has no value "now" but the list is still not empty.

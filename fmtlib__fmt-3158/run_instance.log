@@ -1,0 +1,197 @@
+2026-02-12 17:16:57,381 - INFO - Creating container for fmtlib__fmt-3158...
+2026-02-12 17:17:12,237 - INFO - Container for fmtlib__fmt-3158 created: 1888bc1c15804946ed0387cf50e90e0b6ee04cdf33b8595cfa1001e5a2445895
+2026-02-12 17:17:19,934 - INFO - Container for fmtlib__fmt-3158 started: 1888bc1c15804946ed0387cf50e90e0b6ee04cdf33b8595cfa1001e5a2445895
+2026-02-12 17:17:19,934 - INFO - Intermediate patch for fmtlib__fmt-3158 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/fmtlib__fmt-3158/patch.diff, now applying to container...
+2026-02-12 17:17:29,242 - INFO - >>>>> Applied Patch:
+Checking patch include/fmt/core.h...
+Checking patch include/fmt/ranges.h...
+Applied patch include/fmt/core.h cleanly.
+Applied patch include/fmt/ranges.h cleanly.
+
+2026-02-12 17:17:29,564 - INFO - Git diff before:
+diff --git a/include/fmt/core.h b/include/fmt/core.h
+index 5f44a974..f06047d7 100644
+--- a/include/fmt/core.h
++++ b/include/fmt/core.h
+@@ -1437,7 +1437,7 @@ template <typename Context> struct arg_mapper {
+   }
+   template <typename T,
+             FMT_ENABLE_IF(
+-                std::is_convertible<T, basic_string_view<char_type>>::value &&
++                std::is_convertible<const T&, basic_string_view<char_type>>::value &&
+                 !is_string<T>::value && !has_formatter<T, Context>::value &&
+                 !has_fallback_formatter<T, char_type>::value)>
+   FMT_CONSTEXPR FMT_INLINE auto map(const T& val)
+@@ -1446,8 +1446,8 @@ template <typename Context> struct arg_mapper {
+   }
+   template <typename T,
+             FMT_ENABLE_IF(
+-                std::is_convertible<T, std_string_view<char_type>>::value &&
+-                !std::is_convertible<T, basic_string_view<char_type>>::value &&
++                std::is_convertible<const T&, std_string_view<char_type>>::value &&
++                !std::is_convertible<const T&, basic_string_view<char_type>>::value &&
+                 !is_string<T>::value && !has_formatter<T, Context>::value &&
+                 !has_fallback_formatter<T, char_type>::value)>
+   FMT_CONSTEXPR FMT_INLINE auto map(const T& val)
+diff --git a/include/fmt/ranges.h b/include/fmt/ranges.h
+index 2105a668..c1b1e352 100644
+--- a/include/fmt/ranges.h
++++ b/include/fmt/ranges.h
+@@ -47,6 +47,8 @@ OutputIterator copy(wchar_t ch, OutputIterator out) {
+   return out;
+ }
+ 
++template <typename T, typename _ = void> struct is_range_ : std::false_type {};
++
+ // Returns true if T has a std::string-like interface, like std::string_view.
+ template <typename T> class is_std_string_like {
+   template <typename U>
+@@ -57,7 +59,8 @@ template <typename T> class is_std_string_like {
+  public:
+   static constexpr const bool value =
+       is_string<T>::value ||
+-      std::is_convertible<T, std_string_view<char>>::value ||
++      (!is_range_<T>::value &&
++       std::is_convertible<const T&, std_string_view<char>>::value) ||
+       !std::is_void<decltype(check<T>(nullptr))>::value;
+ };
+ 
+@@ -92,8 +95,6 @@ template <typename T> class is_set {
+ 
+ template <typename... Ts> struct conditional_helper {};
+ 
+-template <typename T, typename _ = void> struct is_range_ : std::false_type {};
+-
+ #if !FMT_MSC_VERSION || FMT_MSC_VERSION > 1800
+ 
+ #  define FMT_DECLTYPE_RETURN(val)  \
+@@ -289,7 +290,8 @@ auto write_range_entry(OutputIt out, basic_string_view<Char> str) -> OutputIt {
+ }
+ 
+ template <typename Char, typename OutputIt, typename T,
+-          FMT_ENABLE_IF(std::is_convertible<T, std_string_view<char>>::value)>
++          FMT_ENABLE_IF(!is_range_<remove_cvref_t<T>>::value &&
++                       std::is_convertible<const T&, std_string_view<Char>>::value)>
+ inline auto write_range_entry(OutputIt out, const T& str) -> OutputIt {
+   auto sv = std_string_view<Char>(str);
+   return write_range_entry<Char>(out, basic_string_view<Char>(sv));
+@@ -376,8 +378,7 @@ struct formatter<TupleT, Char,
+ template <typename T, typename Char> struct is_range {
+   static constexpr const bool value =
+       detail::is_range_<T>::value && !detail::is_std_string_like<T>::value &&
+-      !std::is_convertible<T, std::basic_string<Char>>::value &&
+-      !std::is_convertible<T, detail::std_string_view<Char>>::value;
++      !std::is_convertible<const T&, std::basic_string<Char>>::value;
+ };
+ 
+ namespace detail {
+@@ -569,6 +570,12 @@ struct range_default_formatter<
+       -> decltype(ctx.out()) {
+     return underlying_.format(range, ctx);
+   }
++
++  template <typename FormatContext>
++  auto format(range_type&& range, FormatContext& ctx) const
++      -> decltype(ctx.out()) {
++    return underlying_.format(range, ctx);
++  }
+ };
+ }  // namespace detail
+2026-02-12 17:17:29,564 - INFO - Eval script for fmtlib__fmt-3158 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/fmtlib__fmt-3158/eval.sh; copying to container...
+2026-02-12 17:19:25,374 - INFO - Test runtime: 115.76 seconds
+2026-02-12 17:19:25,374 - INFO - Test output for fmtlib__fmt-3158 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/fmtlib__fmt-3158/test_output.txt
+2026-02-12 17:19:25,423 - INFO - Git diff after:
+diff --git a/include/fmt/core.h b/include/fmt/core.h
+index 5f44a974..f06047d7 100644
+--- a/include/fmt/core.h
++++ b/include/fmt/core.h
+@@ -1437,7 +1437,7 @@ template <typename Context> struct arg_mapper {
+   }
+   template <typename T,
+             FMT_ENABLE_IF(
+-                std::is_convertible<T, basic_string_view<char_type>>::value &&
++                std::is_convertible<const T&, basic_string_view<char_type>>::value &&
+                 !is_string<T>::value && !has_formatter<T, Context>::value &&
+                 !has_fallback_formatter<T, char_type>::value)>
+   FMT_CONSTEXPR FMT_INLINE auto map(const T& val)
+@@ -1446,8 +1446,8 @@ template <typename Context> struct arg_mapper {
+   }
+   template <typename T,
+             FMT_ENABLE_IF(
+-                std::is_convertible<T, std_string_view<char_type>>::value &&
+-                !std::is_convertible<T, basic_string_view<char_type>>::value &&
++                std::is_convertible<const T&, std_string_view<char_type>>::value &&
++                !std::is_convertible<const T&, basic_string_view<char_type>>::value &&
+                 !is_string<T>::value && !has_formatter<T, Context>::value &&
+                 !has_fallback_formatter<T, char_type>::value)>
+   FMT_CONSTEXPR FMT_INLINE auto map(const T& val)
+diff --git a/include/fmt/ranges.h b/include/fmt/ranges.h
+index 2105a668..c1b1e352 100644
+--- a/include/fmt/ranges.h
++++ b/include/fmt/ranges.h
+@@ -47,6 +47,8 @@ OutputIterator copy(wchar_t ch, OutputIterator out) {
+   return out;
+ }
+ 
++template <typename T, typename _ = void> struct is_range_ : std::false_type {};
++
+ // Returns true if T has a std::string-like interface, like std::string_view.
+ template <typename T> class is_std_string_like {
+   template <typename U>
+@@ -57,7 +59,8 @@ template <typename T> class is_std_string_like {
+  public:
+   static constexpr const bool value =
+       is_string<T>::value ||
+-      std::is_convertible<T, std_string_view<char>>::value ||
++      (!is_range_<T>::value &&
++       std::is_convertible<const T&, std_string_view<char>>::value) ||
+       !std::is_void<decltype(check<T>(nullptr))>::value;
+ };
+ 
+@@ -92,8 +95,6 @@ template <typename T> class is_set {
+ 
+ template <typename... Ts> struct conditional_helper {};
+ 
+-template <typename T, typename _ = void> struct is_range_ : std::false_type {};
+-
+ #if !FMT_MSC_VERSION || FMT_MSC_VERSION > 1800
+ 
+ #  define FMT_DECLTYPE_RETURN(val)  \
+@@ -289,7 +290,8 @@ auto write_range_entry(OutputIt out, basic_string_view<Char> str) -> OutputIt {
+ }
+ 
+ template <typename Char, typename OutputIt, typename T,
+-          FMT_ENABLE_IF(std::is_convertible<T, std_string_view<char>>::value)>
++          FMT_ENABLE_IF(!is_range_<remove_cvref_t<T>>::value &&
++                       std::is_convertible<const T&, std_string_view<Char>>::value)>
+ inline auto write_range_entry(OutputIt out, const T& str) -> OutputIt {
+   auto sv = std_string_view<Char>(str);
+   return write_range_entry<Char>(out, basic_string_view<Char>(sv));
+@@ -376,8 +378,7 @@ struct formatter<TupleT, Char,
+ template <typename T, typename Char> struct is_range {
+   static constexpr const bool value =
+       detail::is_range_<T>::value && !detail::is_std_string_like<T>::value &&
+-      !std::is_convertible<T, std::basic_string<Char>>::value &&
+-      !std::is_convertible<T, detail::std_string_view<Char>>::value;
++      !std::is_convertible<const T&, std::basic_string<Char>>::value;
+ };
+ 
+ namespace detail {
+@@ -569,6 +570,12 @@ struct range_default_formatter<
+       -> decltype(ctx.out()) {
+     return underlying_.format(range, ctx);
+   }
++
++  template <typename FormatContext>
++  auto format(range_type&& range, FormatContext& ctx) const
++      -> decltype(ctx.out()) {
++    return underlying_.format(range, ctx);
++  }
+ };
+ }  // namespace detail
+2026-02-12 17:19:25,423 - INFO - Grading answer for fmtlib__fmt-3158...
+2026-02-12 17:19:25,424 - INFO - report: {'fmtlib__fmt-3158': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': [], 'failure': ['ranges_test.format_vector']}, 'PASS_TO_PASS': {'success': ['ranges_test.format_array', 'ranges_test.format_2d_array', 'ranges_test.format_array_of_literals', 'ranges_test.format_vector2', 'ranges_test.format_map', 'ranges_test.format_set', 'ranges_test.format_adl_begin_end', 'ranges_test.format_pair', 'ranges_test.format_tuple', 'ranges_test.format_struct', 'ranges_test.format_to', 'ranges_test.path_like', 'ranges_test.range', 'ranges_test.enum_range', 'ranges_test.unformattable_range', 'ranges_test.join_tuple', 'ranges_test.join_initializer_list', 'ranges_test.join_sentinel', 'ranges_test.join_range', 'ranges_test.is_printable', 'ranges_test.escape_string', 'ranges_test.range_of_range_of_mixed_const', 'ranges_test.vector_char', 'ranges_odr_test.format_vector'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for fmtlib__fmt-3158: resolved: False
+2026-02-12 17:19:25,424 - INFO - Attempting to stop container sweb.eval.fmtlib__fmt-3158.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:19:42,499 - INFO - Attempting to remove container sweb.eval.fmtlib__fmt-3158.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:19:42,794 - INFO - Container sweb.eval.fmtlib__fmt-3158.mini-v2-final-gpt-5-2-high removed.

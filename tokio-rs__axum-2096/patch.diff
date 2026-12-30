@@ -1,0 +1,92 @@
+diff --git a/axum/src/routing/mod.rs b/axum/src/routing/mod.rs
+index eaf489b5..ffb95c51 100644
+--- a/axum/src/routing/mod.rs
++++ b/axum/src/routing/mod.rs
+@@ -196,18 +196,20 @@ where
+ 
+         match (self.default_fallback, default_fallback) {
+             // both have the default fallback
+-            // use the one from other
+             (true, true) => {
+-                self.fallback_router = other_fallback;
++                panic_on_err!(self.fallback_router.merge_fallback(other_fallback, true));
+             }
+             // self has default fallback, other has a custom fallback
+             (true, false) => {
+-                self.fallback_router = other_fallback;
++                panic_on_err!(self.fallback_router.merge_fallback(other_fallback, true));
+                 self.default_fallback = false;
+             }
+             // self has a custom fallback, other has a default
+-            // nothing to do
+-            (false, true) => {}
++            (false, true) => {
++                // don't override the existing (custom) root fallback, but do merge any nested
++                // fallbacks that might exist on `other`
++                panic_on_err!(self.fallback_router.merge_fallback(other_fallback, false));
++            }
+             // both have a custom fallback, not allowed
+             (false, false) => {
+                 panic!("Cannot merge two `Router`s that both have a fallback")
+diff --git a/axum/src/routing/path_router.rs b/axum/src/routing/path_router.rs
+index 432066ac..cee9f8f5 100644
+--- a/axum/src/routing/path_router.rs
++++ b/axum/src/routing/path_router.rs
+@@ -30,6 +30,57 @@ where
+         self.replace_endpoint("/", endpoint.clone());
+         self.replace_endpoint(&format!("/*{FALLBACK_PARAM}"), endpoint);
+     }
++
++    pub(super) fn merge_fallback(
++        &mut self,
++        other: PathRouter<S, true>,
++        override_root_fallback: bool,
++    ) -> Result<(), Cow<'static, str>> {
++        let PathRouter {
++            routes,
++            node,
++            prev_route_id: _,
++        } = other;
++
++        let wildcard_fallback_path = format!("/*{FALLBACK_PARAM}");
++
++        for (id, endpoint) in routes {
++            let path = node
++                .route_id_to_path
++                .get(&id)
++                .expect(
++                    "no path for route id. This is a bug in axum. Please file an issue",
++                );
++
++            // The fallback router always contains two routes that represent the _root_ fallback
++            // ("/" and "/*{FALLBACK_PARAM}").
++            //
++            // When merging routers we want at most one root fallback, however we still want to
++            // merge any _nested_ fallbacks that have been registered on either router.
++            //
++            // Therefore we treat those two root fallback routes as special:
++            //   - if `override_root_fallback` is `true`, replace any existing root fallback routes
++            //   - otherwise, keep the existing root fallback routes and skip the ones from `other`
++            if path.as_ref() == "/" || path.as_ref() == wildcard_fallback_path.as_str() {
++                if override_root_fallback {
++                    self.replace_endpoint(path, endpoint);
++                }
++
++                continue;
++            }
++
++            match endpoint {
++                Endpoint::MethodRouter(method_router) => {
++                    self.route(path, method_router)?;
++                }
++                Endpoint::Route(route) => {
++                    self.route_endpoint(path, Endpoint::Route(route))?;
++                }
++            }
++        }
++
++        Ok(())
++    }
+ }
+ 
+ impl<S, const IS_FALLBACK: bool> PathRouter<S, IS_FALLBACK>

@@ -1,0 +1,187 @@
+2026-02-12 17:50:04,367 - INFO - Creating container for valkey-io__valkey-928...
+2026-02-12 17:50:06,591 - INFO - Container for valkey-io__valkey-928 created: 05adf3def8d44f9609374757718346d7a3977ab3d3cd7d283c931e73e2283753
+2026-02-12 17:50:08,443 - INFO - Container for valkey-io__valkey-928 started: 05adf3def8d44f9609374757718346d7a3977ab3d3cd7d283c931e73e2283753
+2026-02-12 17:50:08,444 - INFO - Intermediate patch for valkey-io__valkey-928 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/valkey-io__valkey-928/patch.diff, now applying to container...
+2026-02-12 17:50:11,847 - INFO - >>>>> Applied Patch:
+Checking patch src/valkey-cli.c...
+Applied patch src/valkey-cli.c cleanly.
+
+2026-02-12 17:50:12,148 - INFO - Git diff before:
+diff --git a/src/valkey-cli.c b/src/valkey-cli.c
+index 87ff865ea..f892bcaa4 100644
+--- a/src/valkey-cli.c
++++ b/src/valkey-cli.c
+@@ -4980,6 +4980,20 @@ static int clusterManagerMigrateKeysInSlot(clusterManagerNode *source,
+     return success;
+ }
+ 
++static int clusterManagerIsIgnorableSetSlotUpdateError(const char *errmsg) {
++    if (errmsg == NULL) return 0;
++    /* Hiredis replies don't include the leading '-' but be tolerant. */
++    if (errmsg[0] == '-') errmsg++;
++    const char *acceptable[] = {"ERR Please use SETSLOT only with masters.",
++                                "ERR Please use SETSLOT only with primaries.",
++                                "UNBLOCKED",
++                                "NOREPLICAS"};
++    for (size_t i = 0; i < sizeof(acceptable) / sizeof(acceptable[0]); i++) {
++        if (!strncmp(errmsg, acceptable[i], strlen(acceptable[i]))) return 1;
++    }
++    return 0;
++}
++
+ /* Move slots between source and target nodes using MIGRATE.
+  *
+  * Options:
+@@ -5031,20 +5045,20 @@ clusterManagerMoveSlot(clusterManagerNode *source, clusterManagerNode *target, i
+          * the primary awaiting replication, the primary might become a replica
+          * for the same reason as mentioned above, resulting in the client being
+          * unblocked with the role change error. */
+-        success = clusterManagerSetSlot(source, target, slot, "node", err);
+-        if (!success && err) {
+-            const char *acceptable[] = {"ERR Please use SETSLOT only with masters.",
+-                                        "ERR Please use SETSLOT only with primaries.", "UNBLOCKED"};
+-            for (size_t i = 0; i < sizeof(acceptable) / sizeof(acceptable[0]); i++) {
+-                if (!strncmp(*err, acceptable[i], strlen(acceptable[i]))) {
+-                    zfree(*err);
+-                    *err = NULL;
+-                    success = 1;
+-                    break;
+-                }
+-            }
++        char *source_err = NULL;
++        success = clusterManagerSetSlot(source, target, slot, "node", &source_err);
++        if (!success && clusterManagerIsIgnorableSetSlotUpdateError(source_err)) {
++            zfree(source_err);
++            source_err = NULL;
++            success = 1;
+         }
+-        if (!success && err) {
++        if (!success) {
++            if (err)
++                *err = source_err;
++            else {
++                CLUSTER_MANAGER_PRINT_REPLY_ERROR(source, source_err);
++                zfree(source_err);
++            }
+             return 0;
+         }
+ 
+@@ -5057,8 +5071,22 @@ clusterManagerMoveSlot(clusterManagerNode *source, clusterManagerNode *target, i
+             clusterManagerNode *n = ln->value;
+             if (n == target || n == source) continue; /* already done */
+             if (n->flags & CLUSTER_MANAGER_FLAG_REPLICA) continue;
+-            success = clusterManagerSetSlot(n, target, slot, "node", err);
+-            if (!success) return 0;
++            char *other_err = NULL;
++            success = clusterManagerSetSlot(n, target, slot, "node", &other_err);
++            if (!success && clusterManagerIsIgnorableSetSlotUpdateError(other_err)) {
++                zfree(other_err);
++                other_err = NULL;
++                success = 1;
++            }
++            if (!success) {
++                if (err)
++                    *err = other_err;
++                else {
++                    CLUSTER_MANAGER_PRINT_REPLY_ERROR(n, other_err);
++                    zfree(other_err);
++                }
++                return 0;
++            }
+         }
+     }
+     /* Update the node logical config */
+2026-02-12 17:50:12,149 - INFO - Eval script for valkey-io__valkey-928 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/valkey-io__valkey-928/eval.sh; copying to container...
+2026-02-12 17:52:35,427 - INFO - Test runtime: 143.23 seconds
+2026-02-12 17:52:35,428 - INFO - Test output for valkey-io__valkey-928 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/valkey-io__valkey-928/test_output.txt
+2026-02-12 17:52:35,475 - INFO - Git diff after:
+diff --git a/src/valkey-cli.c b/src/valkey-cli.c
+index 87ff865ea..f892bcaa4 100644
+--- a/src/valkey-cli.c
++++ b/src/valkey-cli.c
+@@ -4980,6 +4980,20 @@ static int clusterManagerMigrateKeysInSlot(clusterManagerNode *source,
+     return success;
+ }
+ 
++static int clusterManagerIsIgnorableSetSlotUpdateError(const char *errmsg) {
++    if (errmsg == NULL) return 0;
++    /* Hiredis replies don't include the leading '-' but be tolerant. */
++    if (errmsg[0] == '-') errmsg++;
++    const char *acceptable[] = {"ERR Please use SETSLOT only with masters.",
++                                "ERR Please use SETSLOT only with primaries.",
++                                "UNBLOCKED",
++                                "NOREPLICAS"};
++    for (size_t i = 0; i < sizeof(acceptable) / sizeof(acceptable[0]); i++) {
++        if (!strncmp(errmsg, acceptable[i], strlen(acceptable[i]))) return 1;
++    }
++    return 0;
++}
++
+ /* Move slots between source and target nodes using MIGRATE.
+  *
+  * Options:
+@@ -5031,20 +5045,20 @@ clusterManagerMoveSlot(clusterManagerNode *source, clusterManagerNode *target, i
+          * the primary awaiting replication, the primary might become a replica
+          * for the same reason as mentioned above, resulting in the client being
+          * unblocked with the role change error. */
+-        success = clusterManagerSetSlot(source, target, slot, "node", err);
+-        if (!success && err) {
+-            const char *acceptable[] = {"ERR Please use SETSLOT only with masters.",
+-                                        "ERR Please use SETSLOT only with primaries.", "UNBLOCKED"};
+-            for (size_t i = 0; i < sizeof(acceptable) / sizeof(acceptable[0]); i++) {
+-                if (!strncmp(*err, acceptable[i], strlen(acceptable[i]))) {
+-                    zfree(*err);
+-                    *err = NULL;
+-                    success = 1;
+-                    break;
+-                }
+-            }
++        char *source_err = NULL;
++        success = clusterManagerSetSlot(source, target, slot, "node", &source_err);
++        if (!success && clusterManagerIsIgnorableSetSlotUpdateError(source_err)) {
++            zfree(source_err);
++            source_err = NULL;
++            success = 1;
+         }
+-        if (!success && err) {
++        if (!success) {
++            if (err)
++                *err = source_err;
++            else {
++                CLUSTER_MANAGER_PRINT_REPLY_ERROR(source, source_err);
++                zfree(source_err);
++            }
+             return 0;
+         }
+ 
+@@ -5057,8 +5071,22 @@ clusterManagerMoveSlot(clusterManagerNode *source, clusterManagerNode *target, i
+             clusterManagerNode *n = ln->value;
+             if (n == target || n == source) continue; /* already done */
+             if (n->flags & CLUSTER_MANAGER_FLAG_REPLICA) continue;
+-            success = clusterManagerSetSlot(n, target, slot, "node", err);
+-            if (!success) return 0;
++            char *other_err = NULL;
++            success = clusterManagerSetSlot(n, target, slot, "node", &other_err);
++            if (!success && clusterManagerIsIgnorableSetSlotUpdateError(other_err)) {
++                zfree(other_err);
++                other_err = NULL;
++                success = 1;
++            }
++            if (!success) {
++                if (err)
++                    *err = other_err;
++                else {
++                    CLUSTER_MANAGER_PRINT_REPLY_ERROR(n, other_err);
++                    zfree(other_err);
++                }
++                return 0;
++            }
+         }
+     }
+     /* Update the node logical config */
+2026-02-12 17:52:35,475 - INFO - Grading answer for valkey-io__valkey-928...
+2026-02-12 17:52:35,476 - INFO - report: {'valkey-io__valkey-928': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['valkey-cli make source node ignores NOREPLICAS error when doing the last CLUSTER SETSLOT'], 'failure': []}, 'PASS_TO_PASS': {'success': [], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for valkey-io__valkey-928: resolved: True
+2026-02-12 17:52:35,476 - INFO - Attempting to stop container sweb.eval.valkey-io__valkey-928.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:52:51,234 - INFO - Attempting to remove container sweb.eval.valkey-io__valkey-928.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:52:51,471 - INFO - Container sweb.eval.valkey-io__valkey-928.mini-v2-final-gpt-5-2-high removed.

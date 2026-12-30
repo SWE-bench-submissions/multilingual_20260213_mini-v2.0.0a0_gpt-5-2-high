@@ -1,0 +1,18 @@
+diff --git a/src/functions.c b/src/functions.c
+index f51aa62d0..a38fc25b4 100644
+--- a/src/functions.c
++++ b/src/functions.c
+@@ -616,6 +616,13 @@ uint64_t fcallGetCommandFlags(client *c, uint64_t cmd_flags) {
+ }
+ 
+ static void fcallCommandGeneric(client *c, int ro) {
++    /* Explicitly feed MONITOR here so that the function call itself appears
++     * before any commands executed by the function. FCALL/FCALL_RO are marked
++     * with CMD_SKIP_MONITOR to avoid the automatic feed at the end of call(). */
++    robj **argv = c->original_argv ? c->original_argv : c->argv;
++    int argc = c->original_argv ? c->original_argc : c->argc;
++    replicationFeedMonitors(c,server.monitors,c->db->id,argv,argc);
++
+     robj *function_name = c->argv[1];
+     functionInfo *fi = dictFetchValue(curr_functions_lib_ctx->functions, function_name->ptr);
+     if (!fi) {

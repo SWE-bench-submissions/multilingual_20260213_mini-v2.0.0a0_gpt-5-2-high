@@ -1,0 +1,30 @@
+diff --git a/src/acl.c b/src/acl.c
+index 0bffbe970..f5703e005 100644
+--- a/src/acl.c
++++ b/src/acl.c
+@@ -575,14 +575,24 @@ void ACLSelectorRemoveCommandRule(aclSelector *selector, sds new_rule) {
+ 
+         /* Exact match or the rule we are comparing is a subcommand denoted by '|' */
+         size_t existing_len = rule_end - existing_rule;
++        int removed = 0;
+         if (!memcmp(existing_rule, new_rule, min(existing_len, new_len))) {
+             if ((existing_len == new_len) || (existing_len > new_len && (existing_rule[new_len]) == '|')) {
+                 /* Copy the remaining rules starting at the next rule to replace the rule to be
+                  * deleted, including the terminating NULL character. */
+                 memmove(copy_position, copy_end, strlen(copy_end) + 1);
++                removed = 1;
+             }
+         }
+-        existing_rule = copy_end;
++        if (removed) {
++            /* One rule was removed and the string was shifted left.
++             * Continue scanning from the position of the removed rule
++             * to avoid iterating past the new terminator and leaving
++             * stale rules behind. */
++            existing_rule = copy_position;
++        } else {
++            existing_rule = copy_end;
++        }
+     }
+ 
+     /* There is now extra padding at the end of the rules, so clean that up. */

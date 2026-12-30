@@ -1,0 +1,60 @@
+diff --git a/gin.go b/gin.go
+index a2e2e67..42b47d3 100644
+--- a/gin.go
++++ b/gin.go
+@@ -622,7 +622,7 @@ func (engine *Engine) handleHTTPRequest(c *Context) {
+ 				redirectTrailingSlash(c)
+ 				return
+ 			}
+-			if engine.RedirectFixedPath && redirectFixedPath(c, root, engine.RedirectFixedPath) {
++			if engine.RedirectFixedPath && redirectFixedPath(c, root, engine.RedirectTrailingSlash) {
+ 				return
+ 			}
+ 		}
+@@ -677,16 +677,40 @@ func redirectTrailingSlash(c *Context) {
+ 	redirectRequest(c)
+ }
+ 
+-func redirectFixedPath(c *Context, root *node, trailingSlash bool) bool {
++func redirectFixedPath(c *Context, root *node, redirectTrailingSlash bool) bool {
+ 	req := c.Request
+ 	rPath := req.URL.Path
++	cleanedPath := cleanPath(rPath)
+ 
+-	if fixedPath, ok := root.findCaseInsensitivePath(cleanPath(rPath), trailingSlash); ok {
+-		req.URL.Path = bytesconv.BytesToString(fixedPath)
+-		redirectRequest(c)
+-		return true
++	fixedPath, ok := root.findCaseInsensitivePath(cleanedPath, true)
++	if !ok {
++		return false
+ 	}
+-	return false
++
++	fixed := bytesconv.BytesToString(fixedPath)
++	if !redirectTrailingSlash && cleanedPath == rPath && onlyTrailingSlashChanged(cleanedPath, fixed) {
++		return false
++	}
++
++	req.URL.Path = fixed
++	redirectRequest(c)
++	return true
++}
++
++func onlyTrailingSlashChanged(a, b string) bool {
++	if a == b {
++		return false
++	}
++	ta, aSlash := trimTrailingSlash(a)
++	tb, bSlash := trimTrailingSlash(b)
++	return aSlash != bSlash && ta == tb
++}
++
++func trimTrailingSlash(p string) (string, bool) {
++	if len(p) > 1 && p[len(p)-1] == '/' {
++		return p[:len(p)-1], true
++	}
++	return p, false
+ }
+ 
+ func redirectRequest(c *Context) {

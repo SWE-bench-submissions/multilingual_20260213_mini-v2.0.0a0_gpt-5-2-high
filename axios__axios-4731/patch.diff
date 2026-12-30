@@ -1,0 +1,29 @@
+diff --git a/lib/adapters/http.js b/lib/adapters/http.js
+index b75f6e6..34a035a 100755
+--- a/lib/adapters/http.js
++++ b/lib/adapters/http.js
+@@ -277,8 +277,22 @@ module.exports = function httpAdapter(config) {
+       transport = isHttpsRequest ? httpsFollow : httpFollow;
+     }
+ 
+-    if (config.maxBodyLength > -1) {
+-      options.maxBodyLength = config.maxBodyLength;
++    var maxBodyLength = config.maxBodyLength;
++
++    // follow-redirects enforces a 10MB default maxBodyLength. Axios uses -1 (or any negative value)
++    // to indicate an unlimited request body size, so we need to explicitly disable the default limit.
++    if (maxBodyLength === null) {
++      maxBodyLength = -1;
++    }
++
++    if (utils.isNumber(maxBodyLength) && maxBodyLength < 0) {
++      maxBodyLength = -1;
++    }
++
++    if (maxBodyLength > -1) {
++      options.maxBodyLength = maxBodyLength;
++    } else if (transport === httpFollow || transport === httpsFollow) {
++      options.maxBodyLength = Infinity;
+     }
+ 
+     if (config.insecureHTTPParser) {

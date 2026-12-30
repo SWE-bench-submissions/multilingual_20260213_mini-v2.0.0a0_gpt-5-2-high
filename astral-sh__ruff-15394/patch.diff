@@ -1,0 +1,115 @@
+diff --git a/crates/ruff_linter/src/rules/flake8_pie/rules/unnecessary_spread.rs b/crates/ruff_linter/src/rules/flake8_pie/rules/unnecessary_spread.rs
+index 15dd9b883..cb0fd4f3e 100644
+--- a/crates/ruff_linter/src/rules/flake8_pie/rules/unnecessary_spread.rs
++++ b/crates/ruff_linter/src/rules/flake8_pie/rules/unnecessary_spread.rs
+@@ -70,36 +70,98 @@ fn unnecessary_spread_fix(
+     prev_end: TextSize,
+     locator: &Locator,
+ ) -> Option<Fix> {
++    let contents = locator.contents();
++
+     // Find the `**` token preceding the spread.
+-    let doublestar = SimpleTokenizer::starts_at(prev_end, locator.contents())
+-        .find(|tok| matches!(tok.kind(), SimpleTokenKind::DoubleStar))?;
++    let doublestar = SimpleTokenizer::starts_at(prev_end, contents)
++        .find(|tok| tok.kind() == SimpleTokenKind::DoubleStar)?;
++
++    // Count the number of opening parentheses between `**` and the start of the dict literal.
++    // These parentheses are not represented in the AST, but we need to remove the matching
++    // closing parentheses when applying the fix.
++    let mut lparens = 0usize;
++    for tok in SimpleTokenizer::starts_at(doublestar.end(), contents) {
++        if tok.start() >= dict.start() {
++            break;
++        }
++        if tok.kind() == SimpleTokenKind::LParen {
++            lparens += 1;
++        }
++    }
+ 
+     if let Some(last) = dict.iter_values().last() {
+         // Ex) `**{a: 1, b: 2}`
+         let mut edits = vec![];
+-        for tok in SimpleTokenizer::starts_at(last.end(), locator.contents()).skip_trivia() {
++        let mut saw_rbrace = false;
++        let mut remaining_rparens = lparens;
++
++        for tok in SimpleTokenizer::starts_at(last.end(), contents).skip_trivia() {
+             match tok.kind() {
+-                SimpleTokenKind::Comma => {
++                // Delete the trailing comma from within the dict literal.
++                SimpleTokenKind::Comma if !saw_rbrace => {
+                     edits.push(Edit::range_deletion(tok.range()));
+                 }
+-                SimpleTokenKind::RBrace => {
++                // Delete the trailing `}` from the dict literal.
++                SimpleTokenKind::RBrace if !saw_rbrace => {
+                     edits.push(Edit::range_deletion(tok.range()));
+-                    break;
++                    saw_rbrace = true;
++                    if remaining_rparens == 0 {
++                        break;
++                    }
+                 }
++                // Delete any closing parentheses.
++                SimpleTokenKind::RParen if saw_rbrace && remaining_rparens > 0 => {
++                    edits.push(Edit::range_deletion(tok.range()));
++                    remaining_rparens -= 1;
++                    if remaining_rparens == 0 {
++                        break;
++                    }
++                }
++                // Stop once we've removed the dict's closing brace and any matching parentheses.
++                _ if saw_rbrace => break,
+                 _ => {}
+             }
+         }
++
+         Some(Fix::safe_edits(
+-            // Delete the first `**{`
++            // Delete the first `**{` (and any opening parentheses).
+             Edit::deletion(doublestar.start(), dict.start() + TextSize::from(1)),
+-            // Delete the trailing `}`
++            // Delete the trailing `}` and any closing parentheses.
+             edits,
+         ))
+     } else {
+         // Ex) `**{}`
+-        Some(Fix::safe_edit(Edit::deletion(
+-            doublestar.start(),
+-            dict.end(),
+-        )))
++        let mut edits = vec![Edit::deletion(doublestar.start(), dict.end())];
++
++        // Delete any closing parentheses.
++        let mut remaining_rparens = lparens;
++        let mut after = dict.end();
++        for tok in SimpleTokenizer::starts_at(after, contents).skip_trivia() {
++            if tok.kind() == SimpleTokenKind::RParen && remaining_rparens > 0 {
++                edits.push(Edit::range_deletion(tok.range()));
++                remaining_rparens -= 1;
++                after = tok.end();
++                if remaining_rparens == 0 {
++                    break;
++                }
++            } else {
++                break;
++            }
++        }
++
++        // Delete the comma after the spread, if present.
++        for tok in SimpleTokenizer::starts_at(after, contents).skip_trivia() {
++            if tok.kind() == SimpleTokenKind::Comma {
++                edits.push(Edit::range_deletion(tok.range()));
++            }
++            break;
++        }
++
++        let first = edits.remove(0);
++        if edits.is_empty() {
++            Some(Fix::safe_edit(first))
++        } else {
++            Some(Fix::safe_edits(first, edits))
++        }
+     }
+ }

@@ -1,0 +1,96 @@
+diff --git a/include/fmt/ranges.h b/include/fmt/ranges.h
+index 03eb5184..2bf8713c 100644
+--- a/include/fmt/ranges.h
++++ b/include/fmt/ranges.h
+@@ -10,6 +10,7 @@
+ 
+ #include <initializer_list>
+ #include <iterator>
++#include <string>
+ #include <tuple>
+ #include <type_traits>
+ 
+@@ -450,14 +451,16 @@ struct range_formatter<
+ enum class range_format { disabled, map, set, sequence, string, debug_string };
+ 
+ namespace detail {
+-template <typename T>
++template <typename T, typename Char>
+ struct range_format_kind_
+     : std::integral_constant<range_format,
+                              std::is_same<uncvref_type<T>, T>::value
+                                  ? range_format::disabled
+                              : is_map<T>::value ? range_format::map
+                              : is_set<T>::value ? range_format::set
+-                                                : range_format::sequence> {};
++                             : std::is_same<uncvref_type<T>, Char>::value
++                                 ? range_format::string
++                                 : range_format::sequence> {};
+ 
+ template <range_format K, typename R, typename Char, typename Enable = void>
+ struct range_default_formatter;
+@@ -501,12 +504,63 @@ struct range_default_formatter<
+     return underlying_.format(range, ctx);
+   }
+ };
++
++template <typename R, typename Char>
++struct range_default_formatter<range_format::string, R, Char> {
++  using range_type = detail::maybe_const_range<R>;
++
++  range_formatter<detail::uncvref_type<range_type>, Char> range_formatter_;
++  formatter<basic_string_view<Char>, Char> string_formatter_;
++  bool format_as_string_ = false;
++
++  FMT_CONSTEXPR range_default_formatter() {}
++
++  template <typename ParseContext>
++  FMT_CONSTEXPR auto parse(ParseContext& ctx) -> decltype(ctx.begin()) {
++    auto it = ctx.begin();
++    auto end = ctx.end();
++    format_as_string_ = false;
++    string_formatter_.set_debug_format(false);
++
++    if (it == end || *it == '}') return range_formatter_.parse(ctx);
++
++    // C++23: format character ranges as strings with the `s` specifier.
++    // {:s}  - string
++    // {:?s} - debug string (quoted and escaped)
++    auto spec_end = it;
++    while (spec_end != end && *spec_end != '}') ++spec_end;
++    if (spec_end == end) report_error("invalid format specifier");
++
++    if (spec_end != it && *(spec_end - 1) == 's') {
++      format_as_string_ = true;
++      if (*it == 'n') ctx.advance_to(it + 1);
++      auto out = string_formatter_.parse(ctx);
++      // `?` stops parsing early; accept the range-specific debug form `?s`.
++      if (out + 1 == spec_end && *out == 's') return spec_end;
++      if (out != spec_end) report_error("invalid format specifier");
++      return out;
++    }
++
++    return range_formatter_.parse(ctx);
++  }
++
++  template <typename FormatContext>
++  auto format(range_type& range, FormatContext& ctx) const
++      -> decltype(ctx.out()) {
++    if (!format_as_string_) return range_formatter_.format(range, ctx);
++
++    auto str = std::basic_string<Char>();
++    for (auto it = range_begin(range), end = range_end(range); it != end; ++it)
++      str.push_back(static_cast<Char>(*it));
++    return string_formatter_.format(basic_string_view<Char>(str), ctx);
++  }
++};
+ }  // namespace detail
+ 
+ template <typename T, typename Char, typename Enable = void>
+ struct range_format_kind
+     : conditional_t<
+-          is_range<T, Char>::value, detail::range_format_kind_<T>,
++          is_range<T, Char>::value, detail::range_format_kind_<T, Char>,
+           std::integral_constant<range_format, range_format::disabled>> {};
+ 
+ template <typename R, typename Char>

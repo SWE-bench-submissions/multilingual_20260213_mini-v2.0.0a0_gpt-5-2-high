@@ -1,0 +1,56 @@
+diff --git a/py/modthread.c b/py/modthread.c
+index 51d63e470..ceeb5cb03 100644
+--- a/py/modthread.c
++++ b/py/modthread.c
+@@ -25,6 +25,7 @@
+  */
+ 
+ #include <stdio.h>
++#include <stdint.h>
+ #include <string.h>
+ 
+ #include "py/runtime.h"
+@@ -151,6 +152,9 @@ typedef struct _thread_entry_args_t {
+     mp_obj_t fun;
+     size_t n_args;
+     size_t n_kw;
++    // The identifier of the thread, equal to the value returned by get_ident()
++    // when called from within the new thread.
++    volatile uintptr_t thread_id;
+     mp_obj_t args[];
+ } thread_entry_args_t;
+ 
+@@ -162,6 +166,9 @@ STATIC void *thread_entry(void *args_in) {
+     mp_state_thread_t ts;
+     mp_thread_set_state(&ts);
+ 
++    // Make the thread ID available to the creator.
++    __atomic_store_n(&args->thread_id, (uintptr_t)&ts, __ATOMIC_RELEASE);
++
+     mp_stack_set_top(&ts + 1); // need to include ts in root-pointer scan
+     mp_stack_set_limit(args->stack_size);
+ 
+@@ -267,10 +274,22 @@ STATIC mp_obj_t mod_thread_start_new_thread(size_t n_args, const mp_obj_t *args)
+     // set the function for thread entry
+     th_args->fun = args[0];
+ 
++    // Initialise so the new thread can publish its ID back to us.
++    th_args->thread_id = 0;
++
+     // spawn the thread!
+     mp_thread_create(thread_entry, th_args, &th_args->stack_size);
+ 
+-    return mp_const_none;
++    // Wait until the new thread has started and published its ID.
++    // This does not wait until the thread is executing Python code.
++    uintptr_t thread_id;
++    while ((thread_id = __atomic_load_n(&th_args->thread_id, __ATOMIC_ACQUIRE)) == 0) {
++        #ifdef MICROPY_EVENT_POLL_HOOK
++        MICROPY_EVENT_POLL_HOOK;
++        #endif
++    }
++
++    return mp_obj_new_int_from_uint(thread_id);
+ }
+ STATIC MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_thread_start_new_thread_obj, 2, 3, mod_thread_start_new_thread);
+ 

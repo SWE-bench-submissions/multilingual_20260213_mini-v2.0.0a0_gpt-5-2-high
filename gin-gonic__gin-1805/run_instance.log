@@ -1,0 +1,93 @@
+2026-02-12 17:17:24,502 - INFO - Creating container for gin-gonic__gin-1805...
+2026-02-12 17:17:40,724 - INFO - Container for gin-gonic__gin-1805 created: b2250d2640db4313e5a1f2991c77840f5392d91757edb1c8ef937023aecb5163
+2026-02-12 17:17:45,194 - INFO - Container for gin-gonic__gin-1805 started: b2250d2640db4313e5a1f2991c77840f5392d91757edb1c8ef937023aecb5163
+2026-02-12 17:17:45,194 - INFO - Intermediate patch for gin-gonic__gin-1805 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/gin-gonic__gin-1805/patch.diff, now applying to container...
+2026-02-12 17:17:45,699 - INFO - >>>>> Applied Patch:
+Checking patch routergroup.go...
+Applied patch routergroup.go cleanly.
+
+2026-02-12 17:17:46,020 - INFO - Git diff before:
+diff --git a/routergroup.go b/routergroup.go
+index 297d357..1f87267 100644
+--- a/routergroup.go
++++ b/routergroup.go
+@@ -162,7 +162,8 @@ func (group *RouterGroup) StaticFile(relativePath, filepath string) IRoutes {
+ // of the Router's NotFound handler.
+ // To use the operating system's file system implementation,
+ // use :
+-//     router.Static("/static", "/var/www")
++//
++//	router.Static("/static", "/var/www")
+ func (group *RouterGroup) Static(relativePath, root string) IRoutes {
+ 	return group.StaticFS(relativePath, Dir(root, false))
+ }
+@@ -193,12 +194,18 @@ func (group *RouterGroup) createStaticHandler(relativePath string, fs http.FileS
+ 
+ 		file := c.Param("filepath")
+ 		// Check if file exists and/or if we have permission to access it
+-		if _, err := fs.Open(file); err != nil {
+-			c.Writer.WriteHeader(http.StatusNotFound)
+-			c.handlers = group.engine.allNoRoute
+-			// Reset index
++		if f, err := fs.Open(file); err != nil {
++			// If the file does not exist, delegate to the NoRoute handlers.
++			//
++			// IMPORTANT: do not use engine.allNoRoute here. We are already
++			// inside the global middleware chain for this request (Logger,
++			// Recovery, ...). Re-entering it would cause duplicate logs.
++			c.handlers = group.engine.noRoute
+ 			c.index = -1
++			serveError(c, http.StatusNotFound, default404Body)
+ 			return
++		} else {
++			_ = f.Close()
+ 		}
+ 
+ 		fileServer.ServeHTTP(c.Writer, c.Request)
+2026-02-12 17:17:46,020 - INFO - Eval script for gin-gonic__gin-1805 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/gin-gonic__gin-1805/eval.sh; copying to container...
+2026-02-12 17:21:56,170 - INFO - Test runtime: 250.10 seconds
+2026-02-12 17:21:56,170 - INFO - Test output for gin-gonic__gin-1805 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/gin-gonic__gin-1805/test_output.txt
+2026-02-12 17:21:56,218 - INFO - Git diff after:
+diff --git a/routergroup.go b/routergroup.go
+index 297d357..1f87267 100644
+--- a/routergroup.go
++++ b/routergroup.go
+@@ -162,7 +162,8 @@ func (group *RouterGroup) StaticFile(relativePath, filepath string) IRoutes {
+ // of the Router's NotFound handler.
+ // To use the operating system's file system implementation,
+ // use :
+-//     router.Static("/static", "/var/www")
++//
++//	router.Static("/static", "/var/www")
+ func (group *RouterGroup) Static(relativePath, root string) IRoutes {
+ 	return group.StaticFS(relativePath, Dir(root, false))
+ }
+@@ -193,12 +194,18 @@ func (group *RouterGroup) createStaticHandler(relativePath string, fs http.FileS
+ 
+ 		file := c.Param("filepath")
+ 		// Check if file exists and/or if we have permission to access it
+-		if _, err := fs.Open(file); err != nil {
+-			c.Writer.WriteHeader(http.StatusNotFound)
+-			c.handlers = group.engine.allNoRoute
+-			// Reset index
++		if f, err := fs.Open(file); err != nil {
++			// If the file does not exist, delegate to the NoRoute handlers.
++			//
++			// IMPORTANT: do not use engine.allNoRoute here. We are already
++			// inside the global middleware chain for this request (Logger,
++			// Recovery, ...). Re-entering it would cause duplicate logs.
++			c.handlers = group.engine.noRoute
+ 			c.index = -1
++			serveError(c, http.StatusNotFound, default404Body)
+ 			return
++		} else {
++			_ = f.Close()
+ 		}
+ 
+ 		fileServer.ServeHTTP(c.Writer, c.Request)
+2026-02-12 17:21:56,218 - INFO - Grading answer for gin-gonic__gin-1805...
+2026-02-12 17:21:56,218 - INFO - report: {'gin-gonic__gin-1805': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['TestMiddlewareCalledOnceByRouterStaticFSNotFound'], 'failure': []}, 'PASS_TO_PASS': {'success': ['TestCreateDefaultRouter', 'TestRouterGroupBasic', 'TestRouterGroupBasicHandle', 'TestRouterGroupInvalidStatic', 'TestRouterGroupInvalidStaticFile', 'TestRouterGroupTooManyHandlers', 'TestRouterGroupBadMethod', 'TestRouterGroupPipeline', 'TestRouterMethod', 'TestRouterGroupRouteOK', 'TestRouterNotFound', 'TestRouterStaticFSNotFound', 'TestRouterStaticFSFileNotFound'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for gin-gonic__gin-1805: resolved: True
+2026-02-12 17:21:56,218 - INFO - Attempting to stop container sweb.eval.gin-gonic__gin-1805.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:22:19,764 - INFO - Attempting to remove container sweb.eval.gin-gonic__gin-1805.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:22:21,847 - INFO - Container sweb.eval.gin-gonic__gin-1805.mini-v2-final-gpt-5-2-high removed.

@@ -1,0 +1,197 @@
+2026-02-12 17:27:34,722 - INFO - Creating container for hashicorp__terraform-35543...
+2026-02-12 17:27:46,414 - INFO - Container for hashicorp__terraform-35543 created: 87f7f1340a4851f13f18d2b05204b958d9ec2422ecf73e1f25235608ec342001
+2026-02-12 17:27:47,505 - INFO - Container for hashicorp__terraform-35543 started: 87f7f1340a4851f13f18d2b05204b958d9ec2422ecf73e1f25235608ec342001
+2026-02-12 17:27:47,506 - INFO - Intermediate patch for hashicorp__terraform-35543 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/hashicorp__terraform-35543/patch.diff, now applying to container...
+2026-02-12 17:28:09,756 - INFO - >>>>> Applied Patch:
+Checking patch internal/terraform/context_validate.go...
+Checking patch internal/terraform/node_resource_validate.go...
+Applied patch internal/terraform/context_validate.go cleanly.
+Applied patch internal/terraform/node_resource_validate.go cleanly.
+
+2026-02-12 17:28:17,666 - INFO - Git diff before:
+diff --git a/internal/terraform/context_validate.go b/internal/terraform/context_validate.go
+index 025e2ea827..2dba1cf39d 100644
+--- a/internal/terraform/context_validate.go
++++ b/internal/terraform/context_validate.go
+@@ -103,6 +103,7 @@ func (c *Context) Validate(config *configs.Config, opts *ValidateOpts) tfdiags.D
+ 		RootVariableValues:      varValues,
+ 		Operation:               walkValidate,
+ 		ExternalProviderConfigs: opts.ExternalProviders,
++		ImportTargets:           c.findImportTargets(config),
+ 	}).Build(addrs.RootModuleInstance)
+ 	diags = diags.Append(moreDiags)
+ 	if moreDiags.HasErrors() {
+diff --git a/internal/terraform/node_resource_validate.go b/internal/terraform/node_resource_validate.go
+index 995670f2e0..3632cef4d6 100644
+--- a/internal/terraform/node_resource_validate.go
++++ b/internal/terraform/node_resource_validate.go
+@@ -54,6 +54,8 @@ func (n *NodeValidatableResource) Execute(ctx EvalContext, op walkOperation) (di
+ 
+ 	diags = diags.Append(n.validateCheckRules(ctx, n.Config))
+ 
++	diags = diags.Append(n.validateImportBlocks(ctx))
++
+ 	if managed := n.Config.Managed; managed != nil {
+ 		// Validate all the provisioners
+ 		for _, p := range managed.Provisioners {
+@@ -66,6 +68,62 @@ func (n *NodeValidatableResource) Execute(ctx EvalContext, op walkOperation) (di
+ 	return diags
+ }
+ 
++func (n *NodeValidatableResource) validateImportBlocks(ctx EvalContext) tfdiags.Diagnostics {
++	var diags tfdiags.Diagnostics
++
++	if len(n.importTargets) == 0 {
++		return diags
++	}
++
++	// Import blocks are associated with the root module, but in this
++	// node we only need a representative address for self-reference
++	// checks and to provide to the expression evaluator.
++	targetAddr := n.Addr.Absolute(n.Path()).Instance(addrs.NoKey)
++
++	rootCtx := evalContextForModuleInstance(ctx, addrs.RootModuleInstance)
++
++	for _, imp := range n.importTargets {
++		if imp == nil || imp.Config == nil {
++			continue
++		}
++
++		// Evaluate any for_each expression first, because it affects which
++		// each.* symbols are available while evaluating the id expression.
++		if imp.Config.ForEach != nil {
++			ev := newForEachEvaluator(imp.Config.ForEach, rootCtx, true)
++			keyDatas, known, moreDiags := ev.ImportValues()
++			diags = diags.Append(moreDiags)
++			if moreDiags.HasErrors() {
++				continue
++			}
++
++			if known {
++				for _, keyData := range keyDatas {
++					_, moreDiags := evaluateImportIdExpression(imp.Config.ID, targetAddr, ctx, keyData, true)
++					diags = diags.Append(moreDiags)
++				}
++				continue
++			}
++
++			forEachVal, moreDiags := ev.Value()
++			diags = diags.Append(moreDiags)
++			if moreDiags.HasErrors() {
++				continue
++			}
++
++			keyData := instances.UnknownForEachRepetitionData(forEachVal.Type())
++			_, moreDiags = evaluateImportIdExpression(imp.Config.ID, targetAddr, ctx, keyData, true)
++			diags = diags.Append(moreDiags)
++			continue
++		}
++
++		_, moreDiags := evaluateImportIdExpression(imp.Config.ID, targetAddr, ctx, EvalDataForNoInstanceKey, true)
++		diags = diags.Append(moreDiags)
++	}
++
++	return diags
++}
++
+ // validateProvisioner validates the configuration of a provisioner belonging to
+ // a resource. The provisioner config is expected to contain the merged
+ // connection configurations.
+2026-02-12 17:28:17,667 - INFO - Eval script for hashicorp__terraform-35543 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/hashicorp__terraform-35543/eval.sh; copying to container...
+2026-02-12 17:31:31,654 - INFO - Test runtime: 193.82 seconds
+2026-02-12 17:31:31,654 - INFO - Test output for hashicorp__terraform-35543 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/hashicorp__terraform-35543/test_output.txt
+2026-02-12 17:31:31,714 - INFO - Git diff after:
+diff --git a/internal/terraform/context_validate.go b/internal/terraform/context_validate.go
+index 025e2ea827..2dba1cf39d 100644
+--- a/internal/terraform/context_validate.go
++++ b/internal/terraform/context_validate.go
+@@ -103,6 +103,7 @@ func (c *Context) Validate(config *configs.Config, opts *ValidateOpts) tfdiags.D
+ 		RootVariableValues:      varValues,
+ 		Operation:               walkValidate,
+ 		ExternalProviderConfigs: opts.ExternalProviders,
++		ImportTargets:           c.findImportTargets(config),
+ 	}).Build(addrs.RootModuleInstance)
+ 	diags = diags.Append(moreDiags)
+ 	if moreDiags.HasErrors() {
+diff --git a/internal/terraform/node_resource_validate.go b/internal/terraform/node_resource_validate.go
+index 995670f2e0..3632cef4d6 100644
+--- a/internal/terraform/node_resource_validate.go
++++ b/internal/terraform/node_resource_validate.go
+@@ -54,6 +54,8 @@ func (n *NodeValidatableResource) Execute(ctx EvalContext, op walkOperation) (di
+ 
+ 	diags = diags.Append(n.validateCheckRules(ctx, n.Config))
+ 
++	diags = diags.Append(n.validateImportBlocks(ctx))
++
+ 	if managed := n.Config.Managed; managed != nil {
+ 		// Validate all the provisioners
+ 		for _, p := range managed.Provisioners {
+@@ -66,6 +68,62 @@ func (n *NodeValidatableResource) Execute(ctx EvalContext, op walkOperation) (di
+ 	return diags
+ }
+ 
++func (n *NodeValidatableResource) validateImportBlocks(ctx EvalContext) tfdiags.Diagnostics {
++	var diags tfdiags.Diagnostics
++
++	if len(n.importTargets) == 0 {
++		return diags
++	}
++
++	// Import blocks are associated with the root module, but in this
++	// node we only need a representative address for self-reference
++	// checks and to provide to the expression evaluator.
++	targetAddr := n.Addr.Absolute(n.Path()).Instance(addrs.NoKey)
++
++	rootCtx := evalContextForModuleInstance(ctx, addrs.RootModuleInstance)
++
++	for _, imp := range n.importTargets {
++		if imp == nil || imp.Config == nil {
++			continue
++		}
++
++		// Evaluate any for_each expression first, because it affects which
++		// each.* symbols are available while evaluating the id expression.
++		if imp.Config.ForEach != nil {
++			ev := newForEachEvaluator(imp.Config.ForEach, rootCtx, true)
++			keyDatas, known, moreDiags := ev.ImportValues()
++			diags = diags.Append(moreDiags)
++			if moreDiags.HasErrors() {
++				continue
++			}
++
++			if known {
++				for _, keyData := range keyDatas {
++					_, moreDiags := evaluateImportIdExpression(imp.Config.ID, targetAddr, ctx, keyData, true)
++					diags = diags.Append(moreDiags)
++				}
++				continue
++			}
++
++			forEachVal, moreDiags := ev.Value()
++			diags = diags.Append(moreDiags)
++			if moreDiags.HasErrors() {
++				continue
++			}
++
++			keyData := instances.UnknownForEachRepetitionData(forEachVal.Type())
++			_, moreDiags = evaluateImportIdExpression(imp.Config.ID, targetAddr, ctx, keyData, true)
++			diags = diags.Append(moreDiags)
++			continue
++		}
++
++		_, moreDiags := evaluateImportIdExpression(imp.Config.ID, targetAddr, ctx, EvalDataForNoInstanceKey, true)
++		diags = diags.Append(moreDiags)
++	}
++
++	return diags
++}
++
+ // validateProvisioner validates the configuration of a provisioner belonging to
+ // a resource. The provisioner config is expected to contain the merged
+ // connection configurations.
+2026-02-12 17:31:31,714 - INFO - Grading answer for hashicorp__terraform-35543...
+2026-02-12 17:31:31,715 - INFO - report: {'hashicorp__terraform-35543': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': ['TestContext2Plan_importResourceConfigGenExpandedResource', 'TestContext2Plan_importGenerateNone', 'TestContext2Plan_importSelfReference', 'TestContext2Plan_importSelfReferenceInstanceRef', 'TestContext2Plan_importSelfReferenceInst', 'TestContext2Plan_importSelfReferenceInModule'], 'failure': []}, 'PASS_TO_PASS': {'success': ['TestContext2Plan_importResourceBasic', 'TestContext2Plan_importResourceBasic/test_object.a', 'TestContext2Plan_importResourceAlreadyInState', 'TestContext2Plan_importResourceAlreadyInState/test_object.a', 'TestContext2Plan_importResourceUpdate', 'TestContext2Plan_importResourceUpdate/test_object.a', 'TestContext2Plan_importResourceReplace', 'TestContext2Plan_importResourceReplace/test_object.a', 'TestContext2Plan_importRefreshOnce', 'TestContext2Plan_importTargetWithKeyDoesNotExist', 'TestContext2Plan_importIdVariable', 'TestContext2Plan_importIdFunc', 'TestContext2Plan_importIdDataSource', 'TestContext2Plan_importIdModule', 'TestContext2Plan_importIdInvalidNull', 'TestContext2Plan_importIdInvalidEmptyString', 'TestContext2Plan_importIdInvalidUnknown', 'TestContext2Plan_importResourceConfigGenWithError', 'TestContext2Plan_importForEach', 'TestContext2Plan_importForEachmodule', 'TestContext2Plan_importForEachPartial', 'TestContext2Plan_importForEachFromData', 'TestContext2Plan_importDuringDestroy'], 'failure': ['TestContext2Plan_importIntoModuleWithGeneratedConfig', 'TestContext2Plan_importResourceConfigGen', 'TestContext2Plan_importResourceConfigGen/test_object.a', 'TestContext2Plan_importResourceConfigGenWithAlias', 'TestContext2Plan_importResourceConfigGenWithAlias/test_object.a', 'TestContext2Plan_importWithSensitives']}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for hashicorp__terraform-35543: resolved: False
+2026-02-12 17:31:31,715 - INFO - Attempting to stop container sweb.eval.hashicorp__terraform-35543.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:31:54,438 - INFO - Attempting to remove container sweb.eval.hashicorp__terraform-35543.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:31:55,943 - INFO - Container sweb.eval.hashicorp__terraform-35543.mini-v2-final-gpt-5-2-high removed.

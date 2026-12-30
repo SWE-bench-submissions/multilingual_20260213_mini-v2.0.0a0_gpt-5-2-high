@@ -1,0 +1,122 @@
+diff --git a/tsdb/head_wal.go b/tsdb/head_wal.go
+index f2ef4c1e0..e51d560f6 100644
+--- a/tsdb/head_wal.go
++++ b/tsdb/head_wal.go
+@@ -1318,21 +1318,26 @@ func LastChunkSnapshot(dir string) (string, int, int, error) {
+ 	return maxFileName, maxIdx, maxOffset, nil
+ }
+ 
+-// DeleteChunkSnapshots deletes all chunk snapshots in a directory below a given index.
+-func DeleteChunkSnapshots(dir string, maxIndex, maxOffset int) error {
++func lastChunkSnapshotInRange(dir string, minIndex, maxIndex int) (string, int, int, error) {
+ 	files, err := os.ReadDir(dir)
+ 	if err != nil {
+-		return err
++		return "", 0, 0, err
+ 	}
++	maxIdx, maxOffset := -1, -1
++	maxFileName := ""
++	for i := 0; i < len(files); i++ {
++		fi := files[i]
+ 
+-	errs := tsdb_errors.NewMulti()
+-	for _, fi := range files {
+ 		if !strings.HasPrefix(fi.Name(), chunkSnapshotPrefix) {
+ 			continue
+ 		}
++		if !fi.IsDir() {
++			return "", 0, 0, errors.Errorf("chunk snapshot %s is not a directory", fi.Name())
++		}
+ 
+ 		splits := strings.Split(fi.Name()[len(chunkSnapshotPrefix):], ".")
+ 		if len(splits) != 2 {
++			// Chunk snapshots is not in the right format, we do not care about it.
+ 			continue
+ 		}
+ 
+@@ -1346,12 +1351,48 @@ func DeleteChunkSnapshots(dir string, maxIndex, maxOffset int) error {
+ 			continue
+ 		}
+ 
+-		if idx < maxIndex || (idx == maxIndex && offset < maxOffset) {
+-			if err := os.RemoveAll(filepath.Join(dir, fi.Name())); err != nil {
+-				errs.Add(err)
+-			}
++		if idx < minIndex || idx > maxIndex {
++			continue
+ 		}
+ 
++		if idx > maxIdx || (idx == maxIdx && offset > maxOffset) {
++			maxIdx, maxOffset = idx, offset
++			maxFileName = filepath.Join(dir, fi.Name())
++		}
++	}
++	if maxFileName == "" {
++		return "", 0, 0, record.ErrNotFound
++	}
++	return maxFileName, maxIdx, maxOffset, nil
++}
++
++// DeleteChunkSnapshots deletes all chunk snapshots in a directory except the one matching maxIndex/maxOffset.
++func DeleteChunkSnapshots(dir string, maxIndex, maxOffset int) error {
++	files, err := os.ReadDir(dir)
++	if err != nil {
++		return err
++	}
++
++	// Keep the snapshot we just created and remove every other chunk snapshot.
++	//
++	// Historically we only removed snapshots with an index smaller than the newly
++	// created one. That relies on WAL segment indices being strictly monotonic.
++	// If the WAL directory is reset (for example by restoring data from a backup
++	// or manual intervention), old snapshots can have higher indices than new ones
++	// and would be incorrectly kept.
++	keepName := chunkSnapshotDir(maxIndex, maxOffset)
++
++	errs := tsdb_errors.NewMulti()
++	for _, fi := range files {
++		if !strings.HasPrefix(fi.Name(), chunkSnapshotPrefix) {
++			continue
++		}
++		if fi.Name() == keepName {
++			continue
++		}
++		if err := os.RemoveAll(filepath.Join(dir, fi.Name())); err != nil {
++			errs.Add(err)
++		}
+ 	}
+ 	return errs.Err()
+ }
+@@ -1359,7 +1400,31 @@ func DeleteChunkSnapshots(dir string, maxIndex, maxOffset int) error {
+ // loadChunkSnapshot replays the chunk snapshot and restores the Head state from it. If there was any error returned,
+ // it is the responsibility of the caller to clear the contents of the Head.
+ func (h *Head) loadChunkSnapshot() (int, int, map[chunks.HeadSeriesRef]*memSeries, error) {
+-	dir, snapIdx, snapOffset, err := LastChunkSnapshot(h.opts.ChunkDirRoot)
++	var (
++		dir        string
++		snapIdx    = -1
++		snapOffset = 0
++		err        error
++	)
++
++	if h.wal != nil {
++		first, last, segErr := wlog.Segments(h.wal.Dir())
++		if segErr != nil {
++			level.Warn(h.logger).Log("msg", "failed to list WAL segments; falling back to unfiltered chunk snapshot selection", "err", segErr)
++			dir, snapIdx, snapOffset, err = LastChunkSnapshot(h.opts.ChunkDirRoot)
++		} else if last >= 0 {
++			// Only consider chunk snapshots that refer to WAL segments currently
++			// present on disk. This avoids loading snapshots from an older WAL
++			// generation (for example after WAL reset/restore).
++			dir, snapIdx, snapOffset, err = lastChunkSnapshotInRange(h.opts.ChunkDirRoot, first, last)
++		} else {
++			// No WAL segments exist on disk. In that case any snapshot is fine as we
++			// will not be able to replay the WAL anyway.
++			dir, snapIdx, snapOffset, err = LastChunkSnapshot(h.opts.ChunkDirRoot)
++		}
++	} else {
++		dir, snapIdx, snapOffset, err = LastChunkSnapshot(h.opts.ChunkDirRoot)
++	}
+ 	if err != nil {
+ 		if err == record.ErrNotFound {
+ 			return snapIdx, snapOffset, nil, nil

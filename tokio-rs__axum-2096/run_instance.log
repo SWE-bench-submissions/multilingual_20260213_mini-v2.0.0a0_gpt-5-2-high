@@ -1,0 +1,205 @@
+2026-02-12 17:47:33,924 - INFO - Creating container for tokio-rs__axum-2096...
+2026-02-12 17:47:39,646 - INFO - Container for tokio-rs__axum-2096 created: 005aad44956863afc10a555db9b9c93a1252e242329eead87373f411d26ca509
+2026-02-12 17:47:41,450 - INFO - Container for tokio-rs__axum-2096 started: 005aad44956863afc10a555db9b9c93a1252e242329eead87373f411d26ca509
+2026-02-12 17:47:41,450 - INFO - Intermediate patch for tokio-rs__axum-2096 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/tokio-rs__axum-2096/patch.diff, now applying to container...
+2026-02-12 17:47:43,346 - INFO - >>>>> Applied Patch:
+Checking patch axum/src/routing/mod.rs...
+Checking patch axum/src/routing/path_router.rs...
+Applied patch axum/src/routing/mod.rs cleanly.
+Applied patch axum/src/routing/path_router.rs cleanly.
+
+2026-02-12 17:47:44,114 - INFO - Git diff before:
+diff --git a/axum/src/routing/mod.rs b/axum/src/routing/mod.rs
+index eaf489b5..ffb95c51 100644
+--- a/axum/src/routing/mod.rs
++++ b/axum/src/routing/mod.rs
+@@ -196,18 +196,20 @@ where
+ 
+         match (self.default_fallback, default_fallback) {
+             // both have the default fallback
+-            // use the one from other
+             (true, true) => {
+-                self.fallback_router = other_fallback;
++                panic_on_err!(self.fallback_router.merge_fallback(other_fallback, true));
+             }
+             // self has default fallback, other has a custom fallback
+             (true, false) => {
+-                self.fallback_router = other_fallback;
++                panic_on_err!(self.fallback_router.merge_fallback(other_fallback, true));
+                 self.default_fallback = false;
+             }
+             // self has a custom fallback, other has a default
+-            // nothing to do
+-            (false, true) => {}
++            (false, true) => {
++                // don't override the existing (custom) root fallback, but do merge any nested
++                // fallbacks that might exist on `other`
++                panic_on_err!(self.fallback_router.merge_fallback(other_fallback, false));
++            }
+             // both have a custom fallback, not allowed
+             (false, false) => {
+                 panic!("Cannot merge two `Router`s that both have a fallback")
+diff --git a/axum/src/routing/path_router.rs b/axum/src/routing/path_router.rs
+index 432066ac..cee9f8f5 100644
+--- a/axum/src/routing/path_router.rs
++++ b/axum/src/routing/path_router.rs
+@@ -30,6 +30,57 @@ where
+         self.replace_endpoint("/", endpoint.clone());
+         self.replace_endpoint(&format!("/*{FALLBACK_PARAM}"), endpoint);
+     }
++
++    pub(super) fn merge_fallback(
++        &mut self,
++        other: PathRouter<S, true>,
++        override_root_fallback: bool,
++    ) -> Result<(), Cow<'static, str>> {
++        let PathRouter {
++            routes,
++            node,
++            prev_route_id: _,
++        } = other;
++
++        let wildcard_fallback_path = format!("/*{FALLBACK_PARAM}");
++
++        for (id, endpoint) in routes {
++            let path = node
++                .route_id_to_path
++                .get(&id)
++                .expect(
++                    "no path for route id. This is a bug in axum. Please file an issue",
++                );
++
++            // The fallback router always contains two routes that represent the _root_ fallback
++            // ("/" and "/*{FALLBACK_PARAM}").
++            //
++            // When merging routers we want at most one root fallback, however we still want to
++            // merge any _nested_ fallbacks that have been registered on either router.
++            //
++            // Therefore we treat those two root fallback routes as special:
++            //   - if `override_root_fallback` is `true`, replace any existing root fallback routes
++            //   - otherwise, keep the existing root fallback routes and skip the ones from `other`
++            if path.as_ref() == "/" || path.as_ref() == wildcard_fallback_path.as_str() {
++                if override_root_fallback {
++                    self.replace_endpoint(path, endpoint);
++                }
++
++                continue;
++            }
++
++            match endpoint {
++                Endpoint::MethodRouter(method_router) => {
++                    self.route(path, method_router)?;
++                }
++                Endpoint::Route(route) => {
++                    self.route_endpoint(path, Endpoint::Route(route))?;
++                }
++            }
++        }
++
++        Ok(())
++    }
+ }
+ 
+ impl<S, const IS_FALLBACK: bool> PathRouter<S, IS_FALLBACK>
+2026-02-12 17:47:44,114 - INFO - Eval script for tokio-rs__axum-2096 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/tokio-rs__axum-2096/eval.sh; copying to container...
+2026-02-12 17:49:17,202 - INFO - Test runtime: 93.04 seconds
+2026-02-12 17:49:17,202 - INFO - Test output for tokio-rs__axum-2096 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/tokio-rs__axum-2096/test_output.txt
+2026-02-12 17:49:17,253 - INFO - Git diff after:
+diff --git a/axum/src/routing/mod.rs b/axum/src/routing/mod.rs
+index eaf489b5..ffb95c51 100644
+--- a/axum/src/routing/mod.rs
++++ b/axum/src/routing/mod.rs
+@@ -196,18 +196,20 @@ where
+ 
+         match (self.default_fallback, default_fallback) {
+             // both have the default fallback
+-            // use the one from other
+             (true, true) => {
+-                self.fallback_router = other_fallback;
++                panic_on_err!(self.fallback_router.merge_fallback(other_fallback, true));
+             }
+             // self has default fallback, other has a custom fallback
+             (true, false) => {
+-                self.fallback_router = other_fallback;
++                panic_on_err!(self.fallback_router.merge_fallback(other_fallback, true));
+                 self.default_fallback = false;
+             }
+             // self has a custom fallback, other has a default
+-            // nothing to do
+-            (false, true) => {}
++            (false, true) => {
++                // don't override the existing (custom) root fallback, but do merge any nested
++                // fallbacks that might exist on `other`
++                panic_on_err!(self.fallback_router.merge_fallback(other_fallback, false));
++            }
+             // both have a custom fallback, not allowed
+             (false, false) => {
+                 panic!("Cannot merge two `Router`s that both have a fallback")
+diff --git a/axum/src/routing/path_router.rs b/axum/src/routing/path_router.rs
+index 432066ac..cee9f8f5 100644
+--- a/axum/src/routing/path_router.rs
++++ b/axum/src/routing/path_router.rs
+@@ -30,6 +30,57 @@ where
+         self.replace_endpoint("/", endpoint.clone());
+         self.replace_endpoint(&format!("/*{FALLBACK_PARAM}"), endpoint);
+     }
++
++    pub(super) fn merge_fallback(
++        &mut self,
++        other: PathRouter<S, true>,
++        override_root_fallback: bool,
++    ) -> Result<(), Cow<'static, str>> {
++        let PathRouter {
++            routes,
++            node,
++            prev_route_id: _,
++        } = other;
++
++        let wildcard_fallback_path = format!("/*{FALLBACK_PARAM}");
++
++        for (id, endpoint) in routes {
++            let path = node
++                .route_id_to_path
++                .get(&id)
++                .expect(
++                    "no path for route id. This is a bug in axum. Please file an issue",
++                );
++
++            // The fallback router always contains two routes that represent the _root_ fallback
++            // ("/" and "/*{FALLBACK_PARAM}").
++            //
++            // When merging routers we want at most one root fallback, however we still want to
++            // merge any _nested_ fallbacks that have been registered on either router.
++            //
++            // Therefore we treat those two root fallback routes as special:
++            //   - if `override_root_fallback` is `true`, replace any existing root fallback routes
++            //   - otherwise, keep the existing root fallback routes and skip the ones from `other`
++            if path.as_ref() == "/" || path.as_ref() == wildcard_fallback_path.as_str() {
++                if override_root_fallback {
++                    self.replace_endpoint(path, endpoint);
++                }
++
++                continue;
++            }
++
++            match endpoint {
++                Endpoint::MethodRouter(method_router) => {
++                    self.route(path, method_router)?;
++                }
++                Endpoint::Route(route) => {
++                    self.route_endpoint(path, Endpoint::Route(route))?;
++                }
++            }
++        }
++
++        Ok(())
++    }
+ }
+ 
+ impl<S, const IS_FALLBACK: bool> PathRouter<S, IS_FALLBACK>
+2026-02-12 17:49:17,253 - INFO - Grading answer for tokio-rs__axum-2096...
+2026-02-12 17:49:17,253 - INFO - report: {'tokio-rs__axum-2096': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['routing::tests::fallback::issue_2072', 'routing::tests::fallback::issue_2072_outer_fallback_after_merge', 'routing::tests::fallback::merge_router_with_fallback_into_nested_router_with_fallback', 'routing::tests::fallback::merging_nested_router_with_fallback_into_router_with_fallback'], 'failure': []}, 'PASS_TO_PASS': {'success': ['routing::method_routing::tests::fallback_accessing_state', 'routing::tests::fallback::deeply_nested_inherit_from_top', 'routing::tests::fallback::deeply_nested_inherit_from_middle', 'routing::tests::fallback::also_inherits_default_layered_fallback', 'routing::tests::fallback::doesnt_inherit_fallback_if_overriden', 'routing::tests::fallback::fallback_accessing_state', 'routing::tests::fallback::deeply_nested_inherit_from_middle_with_nest_service', 'routing::tests::fallback::doesnt_panic_if_used_with_nested_router', 'routing::tests::fallback::basic', 'routing::tests::fallback::merge_empty_into_router_with_fallback', 'routing::tests::fallback::nest_fallback_on_inner', 'routing::tests::fallback::merge_router_with_fallback_into_empty', 'routing::tests::fallback::nest', 'routing::tests::fallback::issue_2072_outer_fallback_before_merge', 'routing::tests::fallback::with_middleware_on_inner_fallback', 'routing::tests::fallback::or', 'routing::tests::fallback::nested_router_inherits_fallback'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for tokio-rs__axum-2096: resolved: True
+2026-02-12 17:49:17,253 - INFO - Attempting to stop container sweb.eval.tokio-rs__axum-2096.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:49:35,738 - INFO - Attempting to remove container sweb.eval.tokio-rs__axum-2096.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:49:37,398 - INFO - Container sweb.eval.tokio-rs__axum-2096.mini-v2-final-gpt-5-2-high removed.

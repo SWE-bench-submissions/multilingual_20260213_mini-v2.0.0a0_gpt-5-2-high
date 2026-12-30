@@ -1,0 +1,361 @@
+2026-02-12 17:15:53,641 - INFO - Creating container for fluent__fluentd-4030...
+2026-02-12 17:16:15,037 - INFO - Container for fluent__fluentd-4030 created: 312888a526f20789027250e03337169dff3403599ac65b5844705ac25c05f50c
+2026-02-12 17:16:21,727 - INFO - Container for fluent__fluentd-4030 started: 312888a526f20789027250e03337169dff3403599ac65b5844705ac25c05f50c
+2026-02-12 17:16:21,728 - INFO - Intermediate patch for fluent__fluentd-4030 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/fluent__fluentd-4030/patch.diff, now applying to container...
+2026-02-12 17:16:39,133 - INFO - >>>>> Applied Patch:
+Checking patch lib/fluent/plugin/out_forward.rb...
+Checking patch lib/fluent/plugin/out_forward/ack_handler.rb...
+Applied patch lib/fluent/plugin/out_forward.rb cleanly.
+Applied patch lib/fluent/plugin/out_forward/ack_handler.rb cleanly.
+
+2026-02-12 17:16:39,372 - INFO - Git diff before:
+diff --git a/lib/fluent/plugin/out_forward.rb b/lib/fluent/plugin/out_forward.rb
+index a6209b09..f4c588cc 100644
+--- a/lib/fluent/plugin/out_forward.rb
++++ b/lib/fluent/plugin/out_forward.rb
+@@ -515,7 +515,12 @@ module Fluent::Plugin
+ 
+     def ack_check(select_interval)
+       @ack_handler.collect_response(select_interval) do |chunk_id, node, sock, result|
+-        @connection_manager.close(sock)
++        @connection_manager.close(sock) if sock
++
++        unless chunk_id && node
++          log.debug('ignore ack handling because node/chunk_id is missing', chunk_id: chunk_id, node: node, result: result)
++          next
++        end
+ 
+         case result
+         when AckHandler::Result::SUCCESS
+@@ -527,10 +532,7 @@ module Fluent::Plugin
+           rollback_write(chunk_id, update_retry: false)
+         else
+           log.warn("BUG: invalid status #{result} #{chunk_id}")
+-
+-          if chunk_id
+-            rollback_write(chunk_id, update_retry: false)
+-          end
++          rollback_write(chunk_id, update_retry: false)
+         end
+       end
+     end
+diff --git a/lib/fluent/plugin/out_forward/ack_handler.rb b/lib/fluent/plugin/out_forward/ack_handler.rb
+index 362117b9..1b03311f 100644
+--- a/lib/fluent/plugin/out_forward/ack_handler.rb
++++ b/lib/fluent/plugin/out_forward/ack_handler.rb
+@@ -30,6 +30,10 @@ module Fluent::Plugin
+ 
+       def initialize(timeout:, log:, read_length:)
+         @mutex = Mutex.new
++        # Guard for collect_response to avoid concurrent reading from the same sockets.
++        # It can happen during shutdown because ack_reader thread may still be running
++        # while after_shutdown calls last_ack.
++        @collect_mutex = Mutex.new
+         @ack_waitings = []
+         @timeout = timeout
+         @log = log
+@@ -38,10 +42,11 @@ module Fluent::Plugin
+       end
+ 
+       def collect_response(select_interval)
+-        now = Fluent::Clock.now
+-        sockets = []
+-        results = []
+-        begin
++        @collect_mutex.synchronize do
++          now = Fluent::Clock.now
++          sockets = []
++          results = []
++
+           new_list = []
+           @mutex.synchronize do
+             @ack_waitings.each do |info|
+@@ -51,6 +56,9 @@ module Fluent::Plugin
+                 # (2) the node does support sending response but responses have not arrived for some reasons.
+                 @log.warn 'no response from node. regard it as unavailable.', host: info.node.host, port: info.node.port
+                 results << [info, Result::FAILED]
++              elsif socket_invalid?(info.sock)
++                # Socket might be closed during shutdown (or revoked by connection manager).
++                results << [info, Result::FAILED]
+               else
+                 sockets << info.sock
+                 new_list << info
+@@ -59,10 +67,30 @@ module Fluent::Plugin
+             @ack_waitings = new_list
+           end
+ 
+-          readable_sockets, _, _ = IO.select(sockets, nil, nil, select_interval)
+-          if readable_sockets
+-            readable_sockets.each do |sock|
+-              results << read_ack_from_sock(sock)
++          if !sockets.empty?
++            readable_sockets = nil
++            begin
++              readable_sockets, _, _ = IO.select(sockets, nil, nil, select_interval)
++            rescue IOError, Errno::EBADF
++              # Some sockets may be closed while selecting. Remove invalid sockets and retry once.
++              invalid_socks = sockets.select { |sock| socket_invalid?(sock) }
++              unless invalid_socks.empty?
++                invalid_infos = delete_by_socks(invalid_socks)
++                invalid_infos.each { |info| results << [info, Result::FAILED] }
++                sockets -= invalid_socks
++              end
++
++              begin
++                readable_sockets, _, _ = IO.select(sockets, nil, nil, select_interval) unless sockets.empty?
++              rescue IOError, Errno::EBADF
++                readable_sockets = nil
++              end
++            end
++
++            if readable_sockets
++              readable_sockets.each do |sock|
++                results << read_ack_from_sock(sock)
++              end
+             end
+           end
+ 
+@@ -104,20 +132,49 @@ module Fluent::Plugin
+ 
+       private
+ 
++      def socket_invalid?(sock)
++        return true if sock.nil?
++        return true if (sock.closed? rescue false)
++        sock.fileno
++        false
++      rescue IOError, Errno::EBADF
++        true
++      end
++
++      def delete_by_socks(socks)
++        removed = []
++        @mutex.synchronize do
++          @ack_waitings.delete_if do |info|
++            if socks.include?(info.sock)
++              removed << info
++              true
++            else
++              false
++            end
++          end
++        end
++        removed
++      end
++
+       def read_ack_from_sock(sock)
++        info = find(sock)
++        # If other thread already handled it, just ignore.
++        return [nil, Result::FAILED] unless info
++
+         begin
+-          raw_data = sock.instance_of?(Fluent::PluginHelper::Socket::WrappedSocket::TLS) ? sock.readpartial(@read_length) : sock.recv(@read_length)
+-        rescue Errno::ECONNRESET, EOFError # ECONNRESET for #recv, #EOFError for #readpartial
++          raw_data = if sock.instance_of?(Fluent::PluginHelper::Socket::WrappedSocket::TLS)
++                       sock.readpartial(@read_length)
++                     else
++                       sock.recv(@read_length)
++                     end
++        rescue Errno::ECONNRESET, EOFError, IOError, Errno::EBADF, OpenSSL::SSL::SSLError
+           raw_data = ''
+         end
+ 
+-        info = find(sock)
+-
+         # When connection is closed by remote host, socket is ready to read and #recv returns an empty string that means EOF.
+         # If this happens we assume the data wasn't delivered and retry it.
+         if raw_data.empty?
+           @log.warn 'destination node closed the connection. regard it as unavailable.', host: info.node.host, port: info.node.port
+-          # info.node.disable!
+           return info, Result::FAILED
+         else
+           @unpacker.feed(raw_data)
+@@ -138,7 +195,7 @@ module Fluent::Plugin
+         @log.error_backtrace
+         [nil, Result::FAILED]
+       ensure
+-        delete(info)
++        delete(info) if info
+       end
+ 
+       def dump_unique_id_hex(unique_id)
+2026-02-12 17:16:39,372 - INFO - Eval script for fluent__fluentd-4030 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/fluent__fluentd-4030/eval.sh; copying to container...
+2026-02-12 17:16:58,036 - INFO - Test runtime: 18.62 seconds
+2026-02-12 17:16:58,036 - INFO - Test output for fluent__fluentd-4030 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/fluent__fluentd-4030/test_output.txt
+2026-02-12 17:16:58,085 - INFO - Git diff after:
+diff --git a/lib/fluent/plugin/out_forward.rb b/lib/fluent/plugin/out_forward.rb
+index a6209b09..f4c588cc 100644
+--- a/lib/fluent/plugin/out_forward.rb
++++ b/lib/fluent/plugin/out_forward.rb
+@@ -515,7 +515,12 @@ module Fluent::Plugin
+ 
+     def ack_check(select_interval)
+       @ack_handler.collect_response(select_interval) do |chunk_id, node, sock, result|
+-        @connection_manager.close(sock)
++        @connection_manager.close(sock) if sock
++
++        unless chunk_id && node
++          log.debug('ignore ack handling because node/chunk_id is missing', chunk_id: chunk_id, node: node, result: result)
++          next
++        end
+ 
+         case result
+         when AckHandler::Result::SUCCESS
+@@ -527,10 +532,7 @@ module Fluent::Plugin
+           rollback_write(chunk_id, update_retry: false)
+         else
+           log.warn("BUG: invalid status #{result} #{chunk_id}")
+-
+-          if chunk_id
+-            rollback_write(chunk_id, update_retry: false)
+-          end
++          rollback_write(chunk_id, update_retry: false)
+         end
+       end
+     end
+diff --git a/lib/fluent/plugin/out_forward/ack_handler.rb b/lib/fluent/plugin/out_forward/ack_handler.rb
+index 362117b9..1b03311f 100644
+--- a/lib/fluent/plugin/out_forward/ack_handler.rb
++++ b/lib/fluent/plugin/out_forward/ack_handler.rb
+@@ -30,6 +30,10 @@ module Fluent::Plugin
+ 
+       def initialize(timeout:, log:, read_length:)
+         @mutex = Mutex.new
++        # Guard for collect_response to avoid concurrent reading from the same sockets.
++        # It can happen during shutdown because ack_reader thread may still be running
++        # while after_shutdown calls last_ack.
++        @collect_mutex = Mutex.new
+         @ack_waitings = []
+         @timeout = timeout
+         @log = log
+@@ -38,10 +42,11 @@ module Fluent::Plugin
+       end
+ 
+       def collect_response(select_interval)
+-        now = Fluent::Clock.now
+-        sockets = []
+-        results = []
+-        begin
++        @collect_mutex.synchronize do
++          now = Fluent::Clock.now
++          sockets = []
++          results = []
++
+           new_list = []
+           @mutex.synchronize do
+             @ack_waitings.each do |info|
+@@ -51,6 +56,9 @@ module Fluent::Plugin
+                 # (2) the node does support sending response but responses have not arrived for some reasons.
+                 @log.warn 'no response from node. regard it as unavailable.', host: info.node.host, port: info.node.port
+                 results << [info, Result::FAILED]
++              elsif socket_invalid?(info.sock)
++                # Socket might be closed during shutdown (or revoked by connection manager).
++                results << [info, Result::FAILED]
+               else
+                 sockets << info.sock
+                 new_list << info
+@@ -59,10 +67,30 @@ module Fluent::Plugin
+             @ack_waitings = new_list
+           end
+ 
+-          readable_sockets, _, _ = IO.select(sockets, nil, nil, select_interval)
+-          if readable_sockets
+-            readable_sockets.each do |sock|
+-              results << read_ack_from_sock(sock)
++          if !sockets.empty?
++            readable_sockets = nil
++            begin
++              readable_sockets, _, _ = IO.select(sockets, nil, nil, select_interval)
++            rescue IOError, Errno::EBADF
++              # Some sockets may be closed while selecting. Remove invalid sockets and retry once.
++              invalid_socks = sockets.select { |sock| socket_invalid?(sock) }
++              unless invalid_socks.empty?
++                invalid_infos = delete_by_socks(invalid_socks)
++                invalid_infos.each { |info| results << [info, Result::FAILED] }
++                sockets -= invalid_socks
++              end
++
++              begin
++                readable_sockets, _, _ = IO.select(sockets, nil, nil, select_interval) unless sockets.empty?
++              rescue IOError, Errno::EBADF
++                readable_sockets = nil
++              end
++            end
++
++            if readable_sockets
++              readable_sockets.each do |sock|
++                results << read_ack_from_sock(sock)
++              end
+             end
+           end
+ 
+@@ -104,20 +132,49 @@ module Fluent::Plugin
+ 
+       private
+ 
++      def socket_invalid?(sock)
++        return true if sock.nil?
++        return true if (sock.closed? rescue false)
++        sock.fileno
++        false
++      rescue IOError, Errno::EBADF
++        true
++      end
++
++      def delete_by_socks(socks)
++        removed = []
++        @mutex.synchronize do
++          @ack_waitings.delete_if do |info|
++            if socks.include?(info.sock)
++              removed << info
++              true
++            else
++              false
++            end
++          end
++        end
++        removed
++      end
++
+       def read_ack_from_sock(sock)
++        info = find(sock)
++        # If other thread already handled it, just ignore.
++        return [nil, Result::FAILED] unless info
++
+         begin
+-          raw_data = sock.instance_of?(Fluent::PluginHelper::Socket::WrappedSocket::TLS) ? sock.readpartial(@read_length) : sock.recv(@read_length)
+-        rescue Errno::ECONNRESET, EOFError # ECONNRESET for #recv, #EOFError for #readpartial
++          raw_data = if sock.instance_of?(Fluent::PluginHelper::Socket::WrappedSocket::TLS)
++                       sock.readpartial(@read_length)
++                     else
++                       sock.recv(@read_length)
++                     end
++        rescue Errno::ECONNRESET, EOFError, IOError, Errno::EBADF, OpenSSL::SSL::SSLError
+           raw_data = ''
+         end
+ 
+-        info = find(sock)
+-
+         # When connection is closed by remote host, socket is ready to read and #recv returns an empty string that means EOF.
+         # If this happens we assume the data wasn't delivered and retry it.
+         if raw_data.empty?
+           @log.warn 'destination node closed the connection. regard it as unavailable.', host: info.node.host, port: info.node.port
+-          # info.node.disable!
+           return info, Result::FAILED
+         else
+           @unpacker.feed(raw_data)
+@@ -138,7 +195,7 @@ module Fluent::Plugin
+         @log.error_backtrace
+         [nil, Result::FAILED]
+       ensure
+-        delete(info)
++        delete(info) if info
+       end
+ 
+       def dump_unique_id_hex(unique_id)
+2026-02-12 17:16:58,086 - INFO - Grading answer for fluent__fluentd-4030...
+2026-02-12 17:16:58,088 - INFO - report: {'fluent__fluentd-4030': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['raises no error when another thread closes a socket'], 'failure': []}, 'PASS_TO_PASS': {'success': ['returns chunk_id, node, sock and result status[chunk_id is matched]', 'returns chunk_id, node, sock and result status[chunk_id is empty]', 'returns nil if raise an error', 'when ack is expired'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for fluent__fluentd-4030: resolved: True
+2026-02-12 17:16:58,088 - INFO - Attempting to stop container sweb.eval.fluent__fluentd-4030.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:17:19,586 - INFO - Attempting to remove container sweb.eval.fluent__fluentd-4030.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:17:23,625 - INFO - Container sweb.eval.fluent__fluentd-4030.mini-v2-final-gpt-5-2-high removed.

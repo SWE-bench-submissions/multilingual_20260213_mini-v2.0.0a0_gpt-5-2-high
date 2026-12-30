@@ -1,0 +1,87 @@
+diff --git a/lib/rubocop/cop/style/guard_clause.rb b/lib/rubocop/cop/style/guard_clause.rb
+index 85e1d8223..a3d795851 100644
+--- a/lib/rubocop/cop/style/guard_clause.rb
++++ b/lib/rubocop/cop/style/guard_clause.rb
+@@ -151,7 +151,7 @@ module RuboCop
+ 
+           guard = nil if and_or_guard_clause?(guard_clause)
+ 
+-          register_offense(node, guard_clause_source(guard_clause), kw, guard)
++          register_offense(node, guard_clause_source(guard_clause), kw, guard, guard_clause: guard_clause)
+         end
+ 
+         private
+@@ -185,18 +185,17 @@ module RuboCop
+           end
+         end
+ 
+-        def register_offense(node, scope_exiting_keyword, conditional_keyword, guard = nil)
++        def register_offense(node, scope_exiting_keyword, conditional_keyword, guard = nil, guard_clause: nil)
+           condition, = node.node_parts
+           example = [scope_exiting_keyword, conditional_keyword, condition.source].join(' ')
+-          if too_long_for_single_line?(node, example)
++
++          force_multiline = modifier_form_changes_local_variable_reference?(guard_clause, condition)
++
++          if force_multiline || too_long_for_single_line?(node, example)
+             return if trivial?(node)
+ 
+             example = "#{conditional_keyword} #{condition.source}; #{scope_exiting_keyword}; end"
+-            replacement = <<~RUBY.chomp
+-              #{conditional_keyword} #{condition.source}
+-                #{scope_exiting_keyword}
+-              end
+-            RUBY
++            replacement = multiline_guard_clause_replacement(node, conditional_keyword, condition.source, scope_exiting_keyword)
+           end
+ 
+           add_offense(node.loc.keyword, message: format(MSG, example: example)) do |corrector|
+@@ -206,6 +205,48 @@ module RuboCop
+           end
+         end
+ 
++        # When autocorrecting to a statement-modifier form (e.g. `return foo if cond`), Ruby
++        # decides whether `foo` is a local variable reference based on whether it has been
++        # assigned earlier in the scope (and **not** based on a later assignment inside `cond`).
++        #
++        # For example:
++        #
++        #   if (a = b).positive?
++        #     return a
++        #   end
++        #
++        # cannot be safely autocorrected to:
++        #
++        #   return a if (a = b).positive?
++        #
++        # because `a` will be parsed as a method call (`a()`).
++        #
++        # To avoid introducing non-running code, we force the multiline guard clause form:
++        #
++        #   if (a = b).positive?
++        #     return a
++        #   end
++        #
++        def modifier_form_changes_local_variable_reference?(guard_clause, condition)
++          return false unless guard_clause
++
++          assigned_names = condition.each_descendant(:lvasgn).map(&:name)
++          return false if assigned_names.empty?
++
++          referenced_names = guard_clause.each_descendant(:lvar).map(&:name)
++          !(assigned_names & referenced_names).empty?
++        end
++
++        def multiline_guard_clause_replacement(node, conditional_keyword, condition_source, scope_exiting_keyword)
++          base_indent = ' ' * node.loc.keyword.column
++
++          # `corrector.replace` starts at the keyword column. Subsequent lines need to re-add
++          # the base indentation explicitly.
++          "#{conditional_keyword} #{condition_source}\n" \
++            "#{base_indent}  #{scope_exiting_keyword}\n" \
++            "#{base_indent}end"
++        end
++
+         # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+         def autocorrect(corrector, node, condition, replacement, guard)
+           corrector.replace(node.loc.keyword.join(condition.source_range), replacement)

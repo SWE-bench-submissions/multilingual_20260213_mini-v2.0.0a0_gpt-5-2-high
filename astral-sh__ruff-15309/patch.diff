@@ -1,0 +1,44 @@
+diff --git a/crates/ruff_linter/src/rules/pyflakes/fixes.rs b/crates/ruff_linter/src/rules/pyflakes/fixes.rs
+index ed8004158..0bad23792 100644
+--- a/crates/ruff_linter/src/rules/pyflakes/fixes.rs
++++ b/crates/ruff_linter/src/rules/pyflakes/fixes.rs
+@@ -41,6 +41,19 @@ pub(super) fn remove_unused_keyword_arguments_from_format_call(
+     locator: &Locator,
+     stylist: &Stylist,
+ ) -> Result<Edit> {
++    // If removing the unused keyword arguments would leave an empty `.format()` call, replace the
++    // entire call with the format string itself.
++    if unused_arguments.len() == call.arguments.keywords.len() && call.arguments.args.is_empty() {
++        if let ast::Expr::Attribute(ast::ExprAttribute { value, attr, .. }) = call.func.as_ref() {
++            if attr.as_str() == "format" {
++                return Ok(Edit::range_replacement(
++                    locator.slice(value.as_ref()).to_string(),
++                    call.range(),
++                ));
++            }
++        }
++    }
++
+     let source_code = locator.slice(call);
+     transform_expression(source_code, stylist, |mut expression| {
+         let call = match_call_mut(&mut expression)?;
+@@ -69,6 +82,19 @@ pub(crate) fn remove_unused_positional_arguments_from_format_call(
+     locator: &Locator,
+     stylist: &Stylist,
+ ) -> Result<Edit> {
++    // If removing the unused positional arguments would leave an empty `.format()` call, replace
++    // the entire call with the format string itself.
++    if unused_arguments.len() == call.arguments.args.len() && call.arguments.keywords.is_empty() {
++        if let ast::Expr::Attribute(ast::ExprAttribute { value, attr, .. }) = call.func.as_ref() {
++            if attr.as_str() == "format" {
++                return Ok(Edit::range_replacement(
++                    locator.slice(value.as_ref()).to_string(),
++                    call.range(),
++                ));
++            }
++        }
++    }
++
+     let source_code = locator.slice(call);
+     transform_expression(source_code, stylist, |mut expression| {
+         let call = match_call_mut(&mut expression)?;

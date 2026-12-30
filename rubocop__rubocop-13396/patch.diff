@@ -1,0 +1,60 @@
+diff --git a/lib/rubocop/cop/style/redundant_parentheses.rb b/lib/rubocop/cop/style/redundant_parentheses.rb
+index ccf0a8030..c8a909c78 100644
+--- a/lib/rubocop/cop/style/redundant_parentheses.rb
++++ b/lib/rubocop/cop/style/redundant_parentheses.rb
+@@ -47,6 +47,7 @@ module RuboCop
+             first_arg_begins_with_hash_literal?(node) ||
+             rescue?(node) ||
+             allowed_pin_operator?(node) ||
++            parentheses_required_for_block_binding?(node) ||
+             allowed_expression?(node)
+         end
+ 
+@@ -111,6 +112,47 @@ module RuboCop
+           parent.return_type? || parent.next_type? || parent.break_type?
+         end
+ 
++        def parentheses_required_for_block_binding?(begin_node)
++          return false unless outer_unparenthesized_call_with_arguments_containing?(begin_node)
++
++          begin_node.each_descendant(:block, :numblock).any? do |block_node|
++            next false if block_node.braces?
++            next false if block_node.send_node.lambda_literal?
++
++            !protected_from_outer_block_binding?(block_node, begin_node)
++          end
++        end
++
++        def outer_unparenthesized_call_with_arguments_containing?(node)
++          node.each_ancestor(:send, :csend).any? do |ancestor|
++            next false if ancestor.parenthesized?
++            next false unless ancestor.arguments?
++
++            ancestor.arguments.any? { |arg| range_covers?(arg.source_range, node.source_range) }
++          end
++        end
++
++        def protected_from_outer_block_binding?(block_node, begin_node)
++          block_node.ancestors.each do |ancestor|
++            break if ancestor == begin_node
++
++            # Parentheses on an inner call, an array literal, or an explicit hash literal provide
++            # a boundary that prevents a `do...end` block from binding to an outer method call.
++            if (ancestor.send_type? || ancestor.csend_type?) && ancestor.parenthesized? && ancestor.arguments?
++              return true if ancestor.arguments.any? { |arg| range_covers?(arg.source_range, block_node.source_range) }
++            end
++
++            return true if ancestor.array_type? && ancestor.loc.begin&.source == '['
++            return true if ancestor.hash_type? && ancestor.braces?
++          end
++
++          false
++        end
++
++        def range_covers?(outer_range, inner_range)
++          outer_range.begin_pos <= inner_range.begin_pos && outer_range.end_pos >= inner_range.end_pos
++        end
++
+         def empty_parentheses?(node)
+           # Don't flag `()`
+           node.children.empty?

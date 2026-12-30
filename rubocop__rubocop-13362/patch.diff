@@ -1,0 +1,19 @@
+diff --git a/lib/rubocop/cop/mixin/frozen_string_literal.rb b/lib/rubocop/cop/mixin/frozen_string_literal.rb
+index 315880708..ff47b6b75 100644
+--- a/lib/rubocop/cop/mixin/frozen_string_literal.rb
++++ b/lib/rubocop/cop/mixin/frozen_string_literal.rb
+@@ -29,7 +29,13 @@ module RuboCop
+       end
+ 
+       def uninterpolated_string?(node)
+-        node.str_type? || (node.dstr_type? && node.each_descendant(:begin).none?)
++        # `:dstr` is used for both interpolation and implicit string
++        # concatenation (e.g. `"foo" "bar"`).
++        #
++        # Variable interpolation forms like `"#@ivar"`, `"#@@cvar"`,
++        # `"#$gvar"`, and `"#$1"` are represented without a `:begin` node,
++        # so relying on `each_descendant(:begin)` is not sufficient.
++        node.str_type? || (node.dstr_type? && node.children.all?(&:str_type?))
+       end
+ 
+       def uninterpolated_heredoc?(node)

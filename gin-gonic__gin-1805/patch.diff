@@ -1,0 +1,37 @@
+diff --git a/routergroup.go b/routergroup.go
+index 297d357..1f87267 100644
+--- a/routergroup.go
++++ b/routergroup.go
+@@ -162,7 +162,8 @@ func (group *RouterGroup) StaticFile(relativePath, filepath string) IRoutes {
+ // of the Router's NotFound handler.
+ // To use the operating system's file system implementation,
+ // use :
+-//     router.Static("/static", "/var/www")
++//
++//	router.Static("/static", "/var/www")
+ func (group *RouterGroup) Static(relativePath, root string) IRoutes {
+ 	return group.StaticFS(relativePath, Dir(root, false))
+ }
+@@ -193,12 +194,18 @@ func (group *RouterGroup) createStaticHandler(relativePath string, fs http.FileS
+ 
+ 		file := c.Param("filepath")
+ 		// Check if file exists and/or if we have permission to access it
+-		if _, err := fs.Open(file); err != nil {
+-			c.Writer.WriteHeader(http.StatusNotFound)
+-			c.handlers = group.engine.allNoRoute
+-			// Reset index
++		if f, err := fs.Open(file); err != nil {
++			// If the file does not exist, delegate to the NoRoute handlers.
++			//
++			// IMPORTANT: do not use engine.allNoRoute here. We are already
++			// inside the global middleware chain for this request (Logger,
++			// Recovery, ...). Re-entering it would cause duplicate logs.
++			c.handlers = group.engine.noRoute
+ 			c.index = -1
++			serveError(c, http.StatusNotFound, default404Body)
+ 			return
++		} else {
++			_ = f.Close()
+ 		}
+ 
+ 		fileServer.ServeHTTP(c.Writer, c.Request)

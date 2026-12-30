@@ -1,0 +1,259 @@
+2026-02-12 17:45:12,941 - INFO - Creating container for redis__redis-13338...
+2026-02-12 17:45:16,061 - INFO - Container for redis__redis-13338 created: 5f0e8eeefdb72b917f963cba9dff57fb9feee1cf60d6740453d0783251da9453
+2026-02-12 17:45:17,001 - INFO - Container for redis__redis-13338 started: 5f0e8eeefdb72b917f963cba9dff57fb9feee1cf60d6740453d0783251da9453
+2026-02-12 17:45:17,001 - INFO - Intermediate patch for redis__redis-13338 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/redis__redis-13338/patch.diff, now applying to container...
+2026-02-12 17:45:17,119 - INFO - >>>>> Applied Patch:
+Checking patch src/t_stream.c...
+Applied patch src/t_stream.c cleanly.
+
+2026-02-12 17:45:17,401 - INFO - Git diff before:
+diff --git a/src/t_stream.c b/src/t_stream.c
+index 478d75c5c..3a13ca292 100644
+--- a/src/t_stream.c
++++ b/src/t_stream.c
+@@ -1400,16 +1400,17 @@ int streamIDEqZero(streamID *id) {
+ int streamRangeHasTombstones(stream *s, streamID *start, streamID *end) {
+     streamID start_id, end_id;
+ 
+-    if (!s->length || streamIDEqZero(&s->max_deleted_entry_id)) {
+-        /* The stream is empty or has no tombstones. */
+-        return 0;
+-    }
+-
+-    if (streamCompareID(&s->first_id,&s->max_deleted_entry_id) > 0) {
+-        /* The latest tombstone is before the first entry. */
++    if (streamIDEqZero(&s->max_deleted_entry_id)) {
++        /* The stream has no tombstones. */
+         return 0;
+     }
+ 
++    /* For consumer group lag tracking purposes we're interested in tombstones
++     * that are *ahead* of the group's last-delivered-id. I.e. if the group's
++     * last-delivered-id was deleted, this doesn't create a gap *after* it.
++     *
++     * So the checked range is (start, end] (start is exclusive, end inclusive).
++     */
+     if (start) {
+         start_id = *start;
+     } else {
+@@ -1424,14 +1425,14 @@ int streamRangeHasTombstones(stream *s, streamID *start, streamID *end) {
+         end_id.seq = UINT64_MAX;
+     }
+ 
+-    if (streamCompareID(&start_id,&s->max_deleted_entry_id) <= 0 &&
++    if (streamCompareID(&start_id,&s->max_deleted_entry_id) < 0 &&
+         streamCompareID(&s->max_deleted_entry_id,&end_id) <= 0)
+     {
+-        /* start_id <= max_deleted_entry_id <= end_id: The range does include a tombstone. */
++        /* start_id < max_deleted_entry_id <= end_id: The range includes a tombstone. */
+         return 1;
+     }
+ 
+-    /* The range doesn't includes a tombstone. */
++    /* The range doesn't include a tombstone. */
+     return 0;
+ }
+ 
+@@ -1496,10 +1497,11 @@ long long streamEstimateDistanceFromFirstEverEntry(stream *s, streamID *id) {
+         return 0;
+     }
+ 
+-    /* In the empty stream, if the ID is smaller or equal to the last ID,
+-     * it can set to the current added_entries value. */
+-    if (!s->length && streamCompareID(id,&s->last_id) < 1) {
+-        return s->entries_added;
++    /* In an empty stream (all entries were deleted/trimmed), we only know the
++     * counter for IDs up to the last generated ID. */
++    if (!s->length) {
++        if (streamCompareID(id,&s->last_id) <= 0) return s->entries_added;
++        return SCG_INVALID_ENTRIES_READ;
+     }
+ 
+     int cmp_last = streamCompareID(id,&s->last_id);
+@@ -1511,21 +1513,28 @@ long long streamEstimateDistanceFromFirstEverEntry(stream *s, streamID *id) {
+         return SCG_INVALID_ENTRIES_READ;
+     }
+ 
++    /* If the stream contains tombstones we can't reliably estimate the
++     * distance for arbitrary IDs (even if the current first entry is after the
++     * latest tombstone, there may have been deletions between the provided ID
++     * and the current first entry).
++     *
++     * The only safe non-empty-stream case handled above is when the provided
++     * ID equals the stream's last generated ID. */
++    if (!streamIDEqZero(&s->max_deleted_entry_id)) {
++        return SCG_INVALID_ENTRIES_READ;
++    }
++
+     int cmp_id_first = streamCompareID(id,&s->first_id);
+-    int cmp_xdel_first = streamCompareID(&s->max_deleted_entry_id,&s->first_id);
+-    if (streamIDEqZero(&s->max_deleted_entry_id) || cmp_xdel_first < 0) {
+-        /* There's definitely no fragmentation ahead. */
+-        if (cmp_id_first < 0) {
+-            /* Return the estimated counter. */
+-            return s->entries_added - s->length;
+-        } else if (cmp_id_first == 0) {
+-            /* Return the exact counter of the first entry in the stream. */
+-            return s->entries_added - s->length + 1;
+-        }
++    if (cmp_id_first < 0) {
++        /* Return the estimated counter. */
++        return s->entries_added - s->length;
++    } else if (cmp_id_first == 0) {
++        /* Return the exact counter of the first entry in the stream. */
++        return s->entries_added - s->length + 1;
+     }
+ 
+-    /* The ID is either before an XDEL that fragments the stream or an arbitrary
+-     * ID. Either case, so we can't make a prediction. */
++    /* The ID is an arbitrary ID (somewhere between the current first and last
++     * IDs), so we can't make a prediction. */
+     return SCG_INVALID_ENTRIES_READ;
+ }
+ 
+@@ -1684,8 +1693,13 @@ size_t streamReplyWithRange(client *c, stream *s, streamID *start, streamID *end
+     while(streamIteratorGetID(&si,&id,&numfields)) {
+         /* Update the group last_id if needed. */
+         if (group && streamCompareID(&id,&group->last_id) > 0) {
+-            if (group->entries_read != SCG_INVALID_ENTRIES_READ && !streamRangeHasTombstones(s,&id,NULL)) {
+-                /* A valid counter and no future tombstones mean we can 
++            if (s->entries_added && streamCompareID(&id,&s->last_id) == 0) {
++                /* Once the group delivers the stream's last generated ID, we
++                 * can restore its correct logical read counter even if it was
++                 * previously invalidated by deletions/trimming. */
++                group->entries_read = s->entries_added;
++            } else if (group->entries_read != SCG_INVALID_ENTRIES_READ && !streamRangeHasTombstones(s,&group->last_id,NULL)) {
++                /* A valid counter and no future tombstones mean we can
+                  * increment the read counter to keep tracking the group's
+                  * progress. */
+                 group->entries_read++;
+2026-02-12 17:45:17,401 - INFO - Eval script for redis__redis-13338 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/redis__redis-13338/eval.sh; copying to container...
+2026-02-12 17:47:12,603 - INFO - Test runtime: 115.15 seconds
+2026-02-12 17:47:12,603 - INFO - Test output for redis__redis-13338 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/redis__redis-13338/test_output.txt
+2026-02-12 17:47:12,648 - INFO - Git diff after:
+diff --git a/src/t_stream.c b/src/t_stream.c
+index 478d75c5c..3a13ca292 100644
+--- a/src/t_stream.c
++++ b/src/t_stream.c
+@@ -1400,16 +1400,17 @@ int streamIDEqZero(streamID *id) {
+ int streamRangeHasTombstones(stream *s, streamID *start, streamID *end) {
+     streamID start_id, end_id;
+ 
+-    if (!s->length || streamIDEqZero(&s->max_deleted_entry_id)) {
+-        /* The stream is empty or has no tombstones. */
+-        return 0;
+-    }
+-
+-    if (streamCompareID(&s->first_id,&s->max_deleted_entry_id) > 0) {
+-        /* The latest tombstone is before the first entry. */
++    if (streamIDEqZero(&s->max_deleted_entry_id)) {
++        /* The stream has no tombstones. */
+         return 0;
+     }
+ 
++    /* For consumer group lag tracking purposes we're interested in tombstones
++     * that are *ahead* of the group's last-delivered-id. I.e. if the group's
++     * last-delivered-id was deleted, this doesn't create a gap *after* it.
++     *
++     * So the checked range is (start, end] (start is exclusive, end inclusive).
++     */
+     if (start) {
+         start_id = *start;
+     } else {
+@@ -1424,14 +1425,14 @@ int streamRangeHasTombstones(stream *s, streamID *start, streamID *end) {
+         end_id.seq = UINT64_MAX;
+     }
+ 
+-    if (streamCompareID(&start_id,&s->max_deleted_entry_id) <= 0 &&
++    if (streamCompareID(&start_id,&s->max_deleted_entry_id) < 0 &&
+         streamCompareID(&s->max_deleted_entry_id,&end_id) <= 0)
+     {
+-        /* start_id <= max_deleted_entry_id <= end_id: The range does include a tombstone. */
++        /* start_id < max_deleted_entry_id <= end_id: The range includes a tombstone. */
+         return 1;
+     }
+ 
+-    /* The range doesn't includes a tombstone. */
++    /* The range doesn't include a tombstone. */
+     return 0;
+ }
+ 
+@@ -1496,10 +1497,11 @@ long long streamEstimateDistanceFromFirstEverEntry(stream *s, streamID *id) {
+         return 0;
+     }
+ 
+-    /* In the empty stream, if the ID is smaller or equal to the last ID,
+-     * it can set to the current added_entries value. */
+-    if (!s->length && streamCompareID(id,&s->last_id) < 1) {
+-        return s->entries_added;
++    /* In an empty stream (all entries were deleted/trimmed), we only know the
++     * counter for IDs up to the last generated ID. */
++    if (!s->length) {
++        if (streamCompareID(id,&s->last_id) <= 0) return s->entries_added;
++        return SCG_INVALID_ENTRIES_READ;
+     }
+ 
+     int cmp_last = streamCompareID(id,&s->last_id);
+@@ -1511,21 +1513,28 @@ long long streamEstimateDistanceFromFirstEverEntry(stream *s, streamID *id) {
+         return SCG_INVALID_ENTRIES_READ;
+     }
+ 
++    /* If the stream contains tombstones we can't reliably estimate the
++     * distance for arbitrary IDs (even if the current first entry is after the
++     * latest tombstone, there may have been deletions between the provided ID
++     * and the current first entry).
++     *
++     * The only safe non-empty-stream case handled above is when the provided
++     * ID equals the stream's last generated ID. */
++    if (!streamIDEqZero(&s->max_deleted_entry_id)) {
++        return SCG_INVALID_ENTRIES_READ;
++    }
++
+     int cmp_id_first = streamCompareID(id,&s->first_id);
+-    int cmp_xdel_first = streamCompareID(&s->max_deleted_entry_id,&s->first_id);
+-    if (streamIDEqZero(&s->max_deleted_entry_id) || cmp_xdel_first < 0) {
+-        /* There's definitely no fragmentation ahead. */
+-        if (cmp_id_first < 0) {
+-            /* Return the estimated counter. */
+-            return s->entries_added - s->length;
+-        } else if (cmp_id_first == 0) {
+-            /* Return the exact counter of the first entry in the stream. */
+-            return s->entries_added - s->length + 1;
+-        }
++    if (cmp_id_first < 0) {
++        /* Return the estimated counter. */
++        return s->entries_added - s->length;
++    } else if (cmp_id_first == 0) {
++        /* Return the exact counter of the first entry in the stream. */
++        return s->entries_added - s->length + 1;
+     }
+ 
+-    /* The ID is either before an XDEL that fragments the stream or an arbitrary
+-     * ID. Either case, so we can't make a prediction. */
++    /* The ID is an arbitrary ID (somewhere between the current first and last
++     * IDs), so we can't make a prediction. */
+     return SCG_INVALID_ENTRIES_READ;
+ }
+ 
+@@ -1684,8 +1693,13 @@ size_t streamReplyWithRange(client *c, stream *s, streamID *start, streamID *end
+     while(streamIteratorGetID(&si,&id,&numfields)) {
+         /* Update the group last_id if needed. */
+         if (group && streamCompareID(&id,&group->last_id) > 0) {
+-            if (group->entries_read != SCG_INVALID_ENTRIES_READ && !streamRangeHasTombstones(s,&id,NULL)) {
+-                /* A valid counter and no future tombstones mean we can 
++            if (s->entries_added && streamCompareID(&id,&s->last_id) == 0) {
++                /* Once the group delivers the stream's last generated ID, we
++                 * can restore its correct logical read counter even if it was
++                 * previously invalidated by deletions/trimming. */
++                group->entries_read = s->entries_added;
++            } else if (group->entries_read != SCG_INVALID_ENTRIES_READ && !streamRangeHasTombstones(s,&group->last_id,NULL)) {
++                /* A valid counter and no future tombstones mean we can
+                  * increment the read counter to keep tracking the group's
+                  * progress. */
+                 group->entries_read++;
+2026-02-12 17:47:12,648 - INFO - Grading answer for redis__redis-13338...
+2026-02-12 17:47:12,649 - INFO - report: {'redis__redis-13338': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': ['Consumer Group Lag with XDELs and tombstone after the last_id of consume group'], 'failure': []}, 'PASS_TO_PASS': {'success': ['XGROUP CREATE: creation and duplicate group name detection', 'XGROUP CREATE: with ENTRIESREAD parameter', 'XGROUP CREATE: automatic stream creation fails without MKSTREAM', 'XGROUP CREATE: automatic stream creation works with MKSTREAM', 'XREADGROUP will return only new elements', 'XREADGROUP can read the history of the elements we own', 'XPENDING is able to return pending items', 'XPENDING can return single consumer items', 'XPENDING only group', 'XPENDING with IDLE', 'XPENDING with exclusive range intervals works as expected', 'XACK is able to remove items from the consumer/group PEL', "XACK can't remove the same item multiple times", 'XACK is able to accept multiple arguments', 'XACK should fail if got at least one invalid ID', 'PEL NACK reassignment after XGROUP SETID event', 'XREADGROUP will not report data on empty history. Bug #5577', 'XREADGROUP history reporting of deleted entries. Bug #5570', 'Blocking XREADGROUP will not reply with an empty array', 'Blocking XREADGROUP: key deleted', 'Blocking XREADGROUP: key type changed with SET', 'Blocking XREADGROUP: key type changed with transaction', 'Blocking XREADGROUP: flushed DB', "Blocking XREADGROUP: swapped DB, key doesn't exist", 'Blocking XREADGROUP: swapped DB, key is not a stream', 'XREAD and XREADGROUP against wrong parameter', 'Blocking XREAD: key deleted', 'Blocking XREAD: key type changed with SET', 'Blocking XREADGROUP for stream that ran dry (issue #5299)', 'Blocking XREADGROUP will ignore BLOCK if ID is not >', 'Blocking XREADGROUP for stream key that has clients blocked on list', 'Blocking XREADGROUP for stream key that has clients blocked on stream - avoid endless loop', 'Blocking XREADGROUP for stream key that has clients blocked on stream - reprocessing command', 'XGROUP DESTROY should unblock XREADGROUP with -NOGROUP', 'RENAME can unblock XREADGROUP with data', 'RENAME can unblock XREADGROUP with -NOGROUP', 'XCLAIM can claim PEL items from another consumer', 'XCLAIM without JUSTID increments delivery count', 'XCLAIM same consumer', 'XAUTOCLAIM can claim PEL items from another consumer', 'XAUTOCLAIM as an iterator', 'XAUTOCLAIM COUNT must be > 0', 'XCLAIM with XDEL', 'XCLAIM with trimming', 'XAUTOCLAIM with XDEL', 'XAUTOCLAIM with XDEL and count', 'XAUTOCLAIM with out of range count', 'XINFO FULL output', 'Consumer seen-time and active-time', 'XGROUP CREATECONSUMER: create consumer if does not exist', 'XGROUP CREATECONSUMER: group must exist', 'XREADGROUP of multiple entries changes dirty by one', 'XREADGROUP from PEL does not change dirty', 'XREADGROUP with NOACK creates consumer', 'Consumer without PEL is present in AOF after AOFRW', 'Consumer group read counter and lag in empty streams', 'Consumer group read counter and lag sanity', 'Loading from legacy (Redis <= v6.2.x, rdb_ver < 10) persistence', 'Loading from legacy (Redis <= v7.0.x, rdb_ver < 11) persistence', 'Consumer group last ID propagation to slave (NOACK=0)', 'Consumer group last ID propagation to slave (NOACK=1)', 'Replication tests of XCLAIM with deleted entries (autoclaim=0)', 'Replication tests of XCLAIM with deleted entries (autoclaim=1)', 'XREADGROUP ACK would propagate entries-read', 'XREADGROUP from PEL inside MULTI', 'Empty stream with no lastid can be rewrite into AOF correctly'], 'failure': ['Consumer group lag with XDELs']}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for redis__redis-13338: resolved: False
+2026-02-12 17:47:12,650 - INFO - Attempting to stop container sweb.eval.redis__redis-13338.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:47:30,148 - INFO - Attempting to remove container sweb.eval.redis__redis-13338.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:47:30,751 - INFO - Container sweb.eval.redis__redis-13338.mini-v2-final-gpt-5-2-high removed.

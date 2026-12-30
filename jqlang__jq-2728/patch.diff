@@ -1,0 +1,36 @@
+diff --git a/jq.1.prebuilt b/jq.1.prebuilt
+index 3c63997..727ade7 100644
+--- a/jq.1.prebuilt
++++ b/jq.1.prebuilt
+@@ -115,6 +115,9 @@ Use the given number of spaces (no more than 7) for indentation\.
+ By default, jq outputs colored JSON if writing to a terminal\. You can force it to produce color even if writing to a pipe or a file using \fB\-C\fR, and disable color with \fB\-M\fR\.
+ .
+ .IP
++Color output is also disabled if the \fBNO_COLOR\fR environment variable is set, unless \fB\-C\fR is used\.
++.
++.IP
+ Colors can be configured with the \fBJQ_COLORS\fR environment variable (see below)\.
+ .
+ .TP
+diff --git a/src/main.c b/src/main.c
+index 97f3844..ea3c916 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -571,6 +571,17 @@ int main(int argc, char* argv[]) {
+     }
+   }
+ 
++
++  /*
++   * https://no-color.org/
++   *
++   * If NO_COLOR is set in the environment then disable ANSI colors,
++   * unless overridden explicitly with -C or -M.
++   */
++  if (getenv("NO_COLOR") != NULL &&
++      (options & (COLOR_OUTPUT | NO_COLOR_OUTPUT)) == 0)
++    options |= NO_COLOR_OUTPUT;
++
+ #ifdef USE_ISATTY
+   if (isatty(STDOUT_FILENO)) {
+ #ifndef WIN32

@@ -1,0 +1,63 @@
+diff --git a/hooks/src/index.js b/hooks/src/index.js
+index 4e1eded2..0f416b7d 100644
+--- a/hooks/src/index.js
++++ b/hooks/src/index.js
+@@ -38,12 +38,41 @@ options._render = vnode => {
+ 	const hooks = currentComponent.__hooks;
+ 	if (hooks) {
+ 		if (previousComponent === currentComponent) {
++			// We are in a rerender loop (e.g. due to setState in render).
++			// Discard any effects scheduled for the previous (aborted) render
++			// pass and restore the dependency state we had when the render began.
+ 			hooks._pendingEffects = [];
+ 			currentComponent._renderCallbacks = [];
+-			hooks._list.forEach(hookItem => {
+-				if (hookItem._args) hookItem._args = undefined;
++
++			const snapshot = hooks._argsSnapshot || (hooks._argsSnapshot = []);
++			hooks._list.forEach((hookItem, index) => {
++				const s = snapshot[index];
++				if (s) {
++					hookItem._args = s._args;
++					hookItem._value = s._value;
++					hookItem._factory = s._factory;
++				} else if (hookItem._args !== undefined || hookItem._factory !== undefined) {
++					// This hook was created during the aborted render pass. Reset it
++					// so it can be scheduled again for the next pass.
++					hookItem._args = undefined;
++					hookItem._value = undefined;
++					hookItem._factory = undefined;
++				}
+ 			});
+ 		} else {
++			// Store a snapshot of hooks that have dependencies (effects/memos).
++			// This allows us to restore them if the current render pass is aborted
++			// and re-run (setState in render / state settling).
++			hooks._argsSnapshot = hooks._list.map(hookItem =>
++				hookItem._args !== undefined || hookItem._factory !== undefined
++					? {
++						_args: hookItem._args,
++						_value: hookItem._value,
++						_factory: hookItem._factory
++					}
++					: undefined
++			);
++
+ 			hooks._pendingEffects.forEach(invokeCleanup);
+ 			hooks._pendingEffects.forEach(invokeEffect);
+ 			hooks._pendingEffects = [];
+@@ -56,8 +85,12 @@ options.diffed = vnode => {
+ 	if (oldAfterDiff) oldAfterDiff(vnode);
+ 
+ 	const c = vnode._component;
+-	if (c && c.__hooks && c.__hooks._pendingEffects.length) {
+-		afterPaint(afterPaintEffects.push(c));
++	if (c && c.__hooks) {
++		if (c.__hooks._pendingEffects.length) {
++			afterPaint(afterPaintEffects.push(c));
++		}
++		// Reset render-pass snapshot state
++		c.__hooks._argsSnapshot = null;
+ 	}
+ 	currentComponent = null;
+ 	previousComponent = null;

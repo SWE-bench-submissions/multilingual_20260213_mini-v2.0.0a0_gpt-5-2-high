@@ -1,0 +1,67 @@
+diff --git a/tsdb/head_append.go b/tsdb/head_append.go
+index b385758ca..46e0ec067 100644
+--- a/tsdb/head_append.go
++++ b/tsdb/head_append.go
+@@ -346,10 +346,17 @@ func (a *headAppender) Append(ref storage.SeriesRef, lset labels.Labels, t int64
+ 	}
+ 
+ 	if value.IsStaleNaN(v) {
++		// lastHistogramValue/lastFloatHistogramValue are protected by the series lock.
++		// Only take the lock for stale markers (rare) to avoid contention on the hot path.
++		s.Lock()
++		hasHistogram := s.lastHistogramValue != nil
++		hasFloatHistogram := s.lastFloatHistogramValue != nil
++		s.Unlock()
++
+ 		switch {
+-		case s.lastHistogramValue != nil:
++		case hasHistogram:
+ 			return a.AppendHistogram(ref, lset, t, &histogram.Histogram{Sum: v}, nil)
+-		case s.lastFloatHistogramValue != nil:
++		case hasFloatHistogram:
+ 			return a.AppendHistogram(ref, lset, t, nil, &histogram.FloatHistogram{Sum: v})
+ 		}
+ 	}
+@@ -671,12 +678,16 @@ func (a *headAppender) AppendHistogram(ref storage.SeriesRef, lset labels.Labels
+ 			return 0, err
+ 		}
+ 		if created {
++			// lastHistogramValue/lastFloatHistogramValue are protected by the series lock.
++			// Initialize the right field while holding the lock to avoid races with concurrent commits.
++			s.Lock()
+ 			switch {
+ 			case h != nil:
+ 				s.lastHistogramValue = &histogram.Histogram{}
+ 			case fh != nil:
+ 				s.lastFloatHistogramValue = &histogram.FloatHistogram{}
+ 			}
++			s.Unlock()
+ 			a.series = append(a.series, record.RefSeries{
+ 				Ref:    s.ref,
+ 				Labels: lset,
+@@ -690,7 +701,7 @@ func (a *headAppender) AppendHistogram(ref storage.SeriesRef, lset labels.Labels
+ 		// TODO(codesome): If we definitely know at this point that the sample is ooo, then optimise
+ 		// to skip that sample from the WAL and write only in the WBL.
+ 		_, delta, err := s.appendableHistogram(t, h, a.headMaxt, a.minValidTime, a.oooTimeWindow, a.head.opts.EnableOOONativeHistograms.Load())
+-		if err != nil {
++		if err == nil {
+ 			s.pendingCommit = true
+ 		}
+ 		s.Unlock()
+@@ -782,12 +793,16 @@ func (a *headAppender) AppendHistogramCTZeroSample(ref storage.SeriesRef, lset l
+ 			return 0, err
+ 		}
+ 		if created {
++			// lastHistogramValue/lastFloatHistogramValue are protected by the series lock.
++			// Initialize the right field while holding the lock to avoid races with concurrent commits.
++			s.Lock()
+ 			switch {
+ 			case h != nil:
+ 				s.lastHistogramValue = &histogram.Histogram{}
+ 			case fh != nil:
+ 				s.lastFloatHistogramValue = &histogram.FloatHistogram{}
+ 			}
++			s.Unlock()
+ 			a.series = append(a.series, record.RefSeries{
+ 				Ref:    s.ref,
+ 				Labels: lset,

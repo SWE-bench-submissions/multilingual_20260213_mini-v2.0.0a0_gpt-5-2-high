@@ -1,0 +1,71 @@
+diff --git a/packages/compiler-sfc/src/style/pluginScoped.ts b/packages/compiler-sfc/src/style/pluginScoped.ts
+index 6a588b567..3497bfb14 100644
+--- a/packages/compiler-sfc/src/style/pluginScoped.ts
++++ b/packages/compiler-sfc/src/style/pluginScoped.ts
+@@ -244,6 +244,16 @@ function rewriteSelector(
+       })
+       rule.prepend(hostRule)
+     }
++
++    // When a rule contains nested rules, its own selector is intentionally left
++    // unscoped (we scope the nested rules instead). However, nested at-rules
++    // like `@media` / `@container` can directly contain declarations that rely
++    // on inheriting the parent selector. In that case, we need to wrap those
++    // declarations in an explicit nesting rule (`& { ... }`) so the scoped
++    // attribute selector can be injected.
++    if (!deep) {
++      wrapDeclsInNestedAtRules(rule)
++    }
+     shouldInject = deep
+   }
+ 
+@@ -282,6 +292,49 @@ function rewriteSelector(
+   }
+ }
+ 
++function wrapDeclsInNestedAtRules(rule: Rule) {
++  if (!rule.nodes) return
++  // Only handle at-rules that are nested in the current rule. We intentionally
++  // do not descend into nested rules here because they are processed as their
++  // own scoping contexts.
++  for (const node of rule.nodes.slice()) {
++    if (node.type === 'atrule') {
++      wrapDeclsInAtRule(node as any)
++    }
++  }
++}
++
++function wrapDeclsInAtRule(atRule: AtRule) {
++  if (!atRule.nodes) return
++
++  const decls = atRule.nodes.filter(n => n.type === 'decl')
++  if (decls.length) {
++    for (const decl of decls) {
++      atRule.removeChild(decl)
++    }
++    const existing = atRule.nodes.find(
++      n => n.type === 'rule' && (n as Rule).selector === '&',
++    ) as Rule | undefined
++    if (existing) {
++      existing.prepend(decls)
++    } else {
++      atRule.prepend(
++        new Rule({
++          selector: '&',
++          nodes: decls,
++        }),
++      )
++    }
++  }
++
++  // Recurse into nested at-rules, but do not descend into rules.
++  for (const child of atRule.nodes.slice()) {
++    if (child.type === 'atrule') {
++      wrapDeclsInAtRule(child as any)
++    }
++  }
++}
++
+ function isSpaceCombinator(node: selectorParser.Node) {
+   return node.type === 'combinator' && /^\s+$/.test(node.value)
+ }

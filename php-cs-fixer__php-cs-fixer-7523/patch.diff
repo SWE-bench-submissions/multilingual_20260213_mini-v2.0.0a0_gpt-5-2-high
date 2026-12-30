@@ -1,0 +1,85 @@
+diff --git a/src/Tokenizer/TokensAnalyzer.php b/src/Tokenizer/TokensAnalyzer.php
+index 18ee04071..c8e4f1a51 100644
+--- a/src/Tokenizer/TokensAnalyzer.php
++++ b/src/Tokenizer/TokensAnalyzer.php
+@@ -540,6 +540,14 @@ public function isUnaryPredecessorOperator(int $index): bool
+ 
+         $prevToken = $tokens[$tokens->getPrevMeaningfulToken($index)];
+ 
++        if (
++            $token->equals('&')
++            && $prevToken->isGivenKind(T_STRING)
++            && $this->isReferenceAmpersandInFunctionSignature($index)
++        ) {
++            return true;
++        }
++
+         if (!$prevToken->equalsAny($disallowedPrevTokens)) {
+             return true;
+         }
+@@ -561,6 +569,65 @@ public function isUnaryPredecessorOperator(int $index): bool
+         return $prevToken->isGivenKind(T_FUNCTION);
+     }
+ 
++    private function isReferenceAmpersandInFunctionSignature(int $index): bool
++    {
++        $tokens = $this->tokens;
++
++        $nextMeaningfulIndex = $tokens->getNextMeaningfulToken($index);
++        if (!$tokens[$nextMeaningfulIndex]->isGivenKind(T_VARIABLE)) {
++            return false;
++        }
++
++        $parenthesisLevel = 0;
++        for ($i = $index; $i >= 0; --$i) {
++            if ($tokens[$i]->equals(')')) {
++                ++$parenthesisLevel;
++
++                continue;
++            }
++
++            if (!$tokens[$i]->equals('(')) {
++                continue;
++            }
++
++            if (0 === $parenthesisLevel) {
++                $openParenthesisIndex = $i;
++
++                break;
++            }
++
++            --$parenthesisLevel;
++        }
++
++        if (!isset($openParenthesisIndex)) {
++            return false;
++        }
++
++        $beforeOpenParenthesisIndex = $tokens->getPrevMeaningfulToken($openParenthesisIndex);
++
++        // skip & for `function & () {}` syntax
++        if ($tokens[$beforeOpenParenthesisIndex]->isGivenKind(CT::T_RETURN_REF)) {
++            $beforeOpenParenthesisIndex = $tokens->getPrevMeaningfulToken($beforeOpenParenthesisIndex);
++        }
++
++        if ($tokens[$beforeOpenParenthesisIndex]->isGivenKind([T_FUNCTION, T_FN])) {
++            return true;
++        }
++
++        // named function or method
++        if ($tokens[$beforeOpenParenthesisIndex]->isGivenKind(T_STRING)) {
++            $beforeFunctionNameIndex = $tokens->getPrevMeaningfulToken($beforeOpenParenthesisIndex);
++
++            if ($tokens[$beforeFunctionNameIndex]->isGivenKind(CT::T_RETURN_REF)) {
++                $beforeFunctionNameIndex = $tokens->getPrevMeaningfulToken($beforeFunctionNameIndex);
++            }
++
++            return $tokens[$beforeFunctionNameIndex]->isGivenKind(T_FUNCTION);
++        }
++
++        return false;
++    }
++
+     /**
+      * Checks if there is a binary operator under given index.
+      */

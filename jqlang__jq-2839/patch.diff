@@ -1,0 +1,101 @@
+diff --git a/src/decNumber/decNumber.c b/src/decNumber/decNumber.c
+index 5062634..1eaa999 100644
+--- a/src/decNumber/decNumber.c
++++ b/src/decNumber/decNumber.c
+@@ -260,7 +260,7 @@ static void        decToString(const decNumber *, char[], Flag);
+ static decNumber * decTrim(decNumber *, decContext *, Flag, Flag, Int *);
+ static Int         decUnitAddSub(const Unit *, Int, const Unit *, Int, Int,
+                               Unit *, Int);
+-static Int         decUnitCompare(const Unit *, Int, const Unit *, Int, Int);
++static Int         decUnitCompare(const Unit *, Int, const Unit *, Int, int64_t);
+ 
+ #if !DECSUBSET
+ /* decFinish == decFinalize when no subset arithmetic needed */
+@@ -4715,7 +4715,7 @@ static decNumber * decDivideOp(decNumber *res,
+           // remainder's coefficient, which must now be compared to the
+           // RHS.  The remainder's exponent may be smaller than the RHS's.
+           compare=decUnitCompare(accnext, tarunits, rhs->lsu, D2U(rhs->digits),
+-                                 rhs->exponent-exponent);
++                                 (int64_t)rhs->exponent-(int64_t)exponent);
+           if (compare==BADINT) {             // deep trouble
+             *status|=DEC_Insufficient_storage;
+             break;}
+@@ -6208,7 +6208,7 @@ static Int decCompare(const decNumber *lhs, const decNumber *rhs,
+     }
+   compare=decUnitCompare(lhs->lsu, D2U(lhs->digits),
+                          rhs->lsu, D2U(rhs->digits),
+-                         rhs->exponent-lhs->exponent);
++                         (int64_t)rhs->exponent-(int64_t)lhs->exponent);
+   if (compare!=BADINT) compare*=result;      // comparison succeeded
+   return compare;
+   } // decCompare
+@@ -6231,13 +6231,21 @@ static Int decCompare(const decNumber *lhs, const decNumber *rhs,
+ /*  only occur if E!=0)                                               */
+ /* ------------------------------------------------------------------ */
+ static Int decUnitCompare(const Unit *a, Int alength,
+-                          const Unit *b, Int blength, Int exp) {
++                          const Unit *b, Int blength, int64_t exp) {
+   Unit  *acc;                      // accumulator for result
+   Unit  accbuff[SD2U(DECBUFFER*2+1)]; // local buffer
+   Unit  *allocacc=NULL;            // -> allocated acc buffer, iff allocated
+   Int   accunits, need;            // units in use or needed for acc
+   const Unit *l, *r, *u;           // work
+   Int   expunits, exprem, result;  // ..
++  int64_t shiftunits;              // units needed for exp digits
++  int64_t bpadlen;                 // padded length of B in Units
++  int64_t need64;                  // accumulator size needed
++
++  // exp is expected to be non-negative, but guard against negative values
++  // (for example due to overflow in the caller).  This is equivalent to
++  // comparing A*10**(-exp) ? B, which can be expressed by swapping operands.
++  if (exp<0) return -decUnitCompare(b, blength, a, alength, -exp);
+ 
+   if (exp==0) {                    // aligned; fastpath
+     if (alength>blength) return 1;
+@@ -6253,16 +6261,25 @@ static Int decUnitCompare(const Unit *a, Int alength,
+     } // aligned
+ 
+   // Unaligned.  If one is >1 unit longer than the other, padded
+-  // approximately, then can return easily
+-  if (alength>blength+(Int)D2U(exp)) return 1;
+-  if (alength+1<blength+(Int)D2U(exp)) return -1;
++  // approximately, then can return easily.
++  //
++  // 'exp' is a decimal digit shift, which can be larger than INT32_MAX
++  // (the exponent range allows this), so keep calculations in int64_t.
++  shiftunits=(exp+DECDPUN-1)/DECDPUN;   // units needed for exp digits
++  bpadlen=(int64_t)blength+shiftunits;  // padded length of B in Units
++  if ((int64_t)alength>bpadlen) return 1;
++  if ((int64_t)alength+1<bpadlen) return -1;
+ 
+   // Need to do a real subtract.  For this, a result buffer is needed
+   // even though only the sign is of interest.  Its length needs
+   // to be the larger of alength and padded blength, +2
+-  need=blength+D2U(exp);                // maximum real length of B
+-  if (need<alength) need=alength;
+-  need+=2;
++  // need is at most max(alength, bpadlen)+2
++  // [bpadlen is within 1 Unit of alength at this point]
++  need64=bpadlen;
++  if (need64<alength) need64=alength;
++  need64+=2;
++  if (need64>INT32_MAX) return BADINT;
++  need=(Int)need64;
+   acc=accbuff;                          // assume use local buffer
+   if (need*sizeof(Unit)>sizeof(accbuff)) {
+     allocacc=(Unit *)malloc(need*sizeof(Unit));
+@@ -6270,8 +6287,12 @@ static Int decUnitCompare(const Unit *a, Int alength,
+     acc=allocacc;
+     }
+   // Calculate units and remainder from exponent.
+-  expunits=exp/DECDPUN;
+-  exprem=exp%DECDPUN;
++  if (exp/DECDPUN>INT32_MAX) {
++    if (allocacc!=NULL) free(allocacc);
++    return BADINT;
++    }
++  expunits=(Int)(exp/DECDPUN);
++  exprem=(Int)(exp%DECDPUN);
+   // subtract [A+B*(-m)]
+   accunits=decUnitAddSub(a, alength, b, blength, expunits, acc,
+                          -(Int)powers[exprem]);

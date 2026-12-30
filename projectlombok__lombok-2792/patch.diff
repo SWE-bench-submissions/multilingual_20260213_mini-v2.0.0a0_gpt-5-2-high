@@ -1,0 +1,109 @@
+diff --git a/src/core/lombok/javac/handlers/HandleVal.java b/src/core/lombok/javac/handlers/HandleVal.java
+index 7a524ca3..f73e6906 100644
+--- a/src/core/lombok/javac/handlers/HandleVal.java
++++ b/src/core/lombok/javac/handlers/HandleVal.java
+@@ -57,6 +57,28 @@ public class HandleVal extends JavacASTAdapter {
+ 		return typeTreeToString.equals(key) || typeTreeToString.equals("lombok." + key) || typeTreeToString.equals("lombok.experimental." + key);
+ 	}
+ 	
++	private static boolean isLombokValOrVarType(Type type) {
++		if (type == null || type.tsym == null) return false;
++		String qName = type.tsym.getQualifiedName().toString();
++		return "lombok.val".equals(qName) || "lombok.var".equals(qName) || "lombok.experimental.var".equals(qName);
++	}
++	
++	private static Type resolveInitializerType(JavacNode node, JCExpression initializer) {
++		if (initializer == null) return null;
++		Type original = initializer.type;
++		initializer.type = null;
++		try {
++			JavacResolution resolver = new JavacResolution(node.getContext());
++			JCTree resolved = resolver.resolveMethodMember(node).get(initializer);
++			return resolved instanceof JCExpression ? ((JCExpression) resolved).type : null;
++		} catch (RuntimeException e) {
++			System.err.println("Exception while resolving: " + node + "(" + node.getFileName() + ")");
++			throw e;
++		} finally {
++			initializer.type = original;
++		}
++	}
++	
+ 	@SuppressWarnings("deprecation") @Override
+ 	public void visitLocal(JavacNode localNode, JCVariableDecl local) {
+ 		JCTree typeTree = local.vartype;
+@@ -121,39 +143,52 @@ public class HandleVal extends JavacASTAdapter {
+ 			local.vartype = JavacResolution.createJavaLangObject(localNode.getAst());
+ 		}
+ 		
++		// Ensure nested val/var declarations in the initializer (for example inside lambdas) are processed first.
++		// Their inferred types may be required to attribute the initializer of this declaration.
++		for (JavacNode child : localNode.down()) child.traverse(this);
++		
+ 		Type type;
+ 		try {
+ 			if (rhsOfEnhancedForLoop == null) {
+-				if (local.init.type == null) {
+-					if (isVar && local.init instanceof JCLiteral && ((JCLiteral) local.init).value == null) {
+-						localNode.addError("variable initializer is 'null'");
+-					}
+-					JavacResolution resolver = new JavacResolution(localNode.getContext());
++				if (isVar && local.init instanceof JCLiteral && ((JCLiteral) local.init).value == null) {
++					localNode.addError("variable initializer is 'null'");
++				}
++				
++				Type existingType = local.init.type;
++				if (existingType == null || existingType.isErroneous() || isLombokValOrVarType(existingType)) {
++					Type oldLocalType = local.type;
+ 					try {
+-						type = ((JCExpression) resolver.resolveMethodMember(localNode).get(local.init)).type;
+-					} catch (RuntimeException e) {
+-						System.err.println("Exception while resolving: " + localNode + "(" + localNode.getFileName() + ")");
+-						throw e;
++						local.type = Symtab.instance(localNode.getContext()).unknownType;
++						type = resolveInitializerType(localNode, local.init);
++					} finally {
++						local.type = oldLocalType;
+ 					}
+ 				} else {
+-					type = local.init.type;
+-					if (type.isErroneous()) {
+-						try {
+-							JavacResolution resolver = new JavacResolution(localNode.getContext());
+-							local.type = Symtab.instance(localNode.getContext()).unknownType;
+-							type = ((JCExpression) resolver.resolveMethodMember(localNode).get(local.init)).type;
+-						} catch (RuntimeException e) {
+-							System.err.println("Exception while resolving: " + localNode + "(" + localNode.getFileName() + ")");
+-							throw e;
+-						}
++					type = existingType;
++				}
++				
++				if (type == null || type.isErroneous() || isLombokValOrVarType(type)) {
++					// In some situations (notably: generic methods invoked with lambdas/method references),
++					// javac's inference requires a target type. Our placeholder type (___Lombok_VAL_Attrib__)
++					// may cause inference to fail and leave an unresolved type behind.
++					JCExpression oldVarType = local.vartype;
++					Type oldLocalType = local.type;
++					try {
++						local.vartype = JavacResolution.createJavaLangObject(localNode.getAst());
++						local.type = Symtab.instance(localNode.getContext()).unknownType;
++						Type altType = resolveInitializerType(localNode, local.init);
++						if (altType != null && !altType.isErroneous() && !isLombokValOrVarType(altType)) type = altType;
++					} finally {
++						local.vartype = oldVarType;
++						local.type = oldLocalType;
+ 					}
+ 				}
+ 			} else {
+-				if (rhsOfEnhancedForLoop.type == null) {
+-					JavacResolution resolver = new JavacResolution(localNode.getContext());
+-					type = ((JCExpression) resolver.resolveMethodMember(localNode.directUp()).get(rhsOfEnhancedForLoop)).type;
++				Type existingType = rhsOfEnhancedForLoop.type;
++				if (existingType == null || existingType.isErroneous() || isLombokValOrVarType(existingType)) {
++					type = resolveInitializerType(localNode.directUp(), rhsOfEnhancedForLoop);
+ 				} else {
+-					type = rhsOfEnhancedForLoop.type;
++					type = existingType;
+ 				}
+ 			}
+ 			

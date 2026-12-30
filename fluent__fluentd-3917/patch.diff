@@ -1,0 +1,87 @@
+diff --git a/lib/fluent/config/yaml_parser/loader.rb b/lib/fluent/config/yaml_parser/loader.rb
+index 22f32885..3cc1afa7 100644
+--- a/lib/fluent/config/yaml_parser/loader.rb
++++ b/lib/fluent/config/yaml_parser/loader.rb
+@@ -16,6 +16,7 @@
+ 
+ require 'psych'
+ require 'json'
++require 'pathname'
+ require 'fluent/config/error'
+ require 'fluent/config/yaml_parser/fluent_value'
+ 
+@@ -38,13 +39,16 @@ module Fluent
+         # @param [String] path
+         # @return [Hash]
+         def load(path)
++          path = Pathname.new(path) unless path.is_a?(Pathname)
++
+           class_loader = Psych::ClassLoader.new
+           scanner = Psych::ScalarScanner.new(class_loader)
+ 
+           visitor = Visitor.new(scanner, class_loader)
+ 
+           visitor._register_domain(INCLUDE_TAG) do |_, val|
+-            load(path.parent.join(val))
++            loaded = include_paths(path, val).map { |p| load(p) }
++            merge_included_objects(loaded)
+           end
+ 
+           visitor._register_domain(FLUENT_JSON_TAG) do |_, val|
+@@ -60,6 +64,56 @@ module Fluent
+           end
+         end
+ 
++
++        private
++
++        # Expand !include target into one or more paths.
++        #
++        # @param [Pathname] base_path Path to the YAML currently being loaded
++        # @param [Object] val value of the !include tag (usually String)
++        # @return [Array<Pathname>]
++        def include_paths(base_path, val)
++          pattern = base_path.parent.join(val.to_s)
++
++          return [pattern] unless glob_pattern?(val.to_s)
++
++          paths = Dir.glob(pattern.to_s).sort
++          paths.select! { |p| File.file?(p) }
++
++          # Keep compatibility with the old behavior (Pathname#open raising ENOENT).
++          raise Errno::ENOENT, pattern.to_s if paths.empty?
++
++          paths.map { |p| Pathname.new(p) }
++        end
++
++        # @param [String] s
++        # @return [Boolean]
++        def glob_pattern?(s)
++          # Dir.glob supports *, ?, character classes ([]), and alternation ({}).
++          # This is intentionally simple and errs on the side of enabling glob.
++          s.match?(/[\*\?\[\]\{\}]/)
++        end
++
++        # Combine multiple loaded YAML objects from a glob include into a single object.
++        #
++        # When included YAML files are lists, concatenates them.
++        # When included YAML files are mappings, merges them (later files override earlier ones).
++        # Otherwise, returns an array of loaded objects.
++        #
++        # @param [Array<Object>] loaded
++        # @return [Object]
++        def merge_included_objects(loaded)
++          return loaded.first if loaded.size == 1
++
++          if loaded.all?(Array)
++            loaded.flatten(1)
++          elsif loaded.all?(Hash)
++            loaded.reduce({}) { |acc, h| acc.merge(h) }
++          else
++            loaded
++          end
++        end
++
+         class Visitor < Psych::Visitors::ToRuby
+           def initialize(scanner, class_loader)
+             super(scanner, class_loader)

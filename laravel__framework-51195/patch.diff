@@ -1,0 +1,29 @@
+diff --git a/src/Illuminate/View/Compilers/BladeCompiler.php b/src/Illuminate/View/Compilers/BladeCompiler.php
+index a7bb59e2bc..efe958da8d 100644
+--- a/src/Illuminate/View/Compilers/BladeCompiler.php
++++ b/src/Illuminate/View/Compilers/BladeCompiler.php
+@@ -446,8 +446,22 @@ protected function compileComponentTags($value)
+      */
+     protected function restoreRawContent($result)
+     {
+-        $result = preg_replace_callback('/'.$this->getRawPlaceholder('(\d+)').'/', function ($matches) {
+-            return $this->rawBlocks[$matches[1]];
++        $result = preg_replace_callback('/(\?>)?'.$this->getRawPlaceholder('(\d+)').'/', function ($matches) {
++            $raw = $this->rawBlocks[$matches[2]];
++
++            // PHP will swallow the first newline that immediately follows a close tag.
++            // When a raw block begins with a newline and is inserted immediately after
++            // a close tag, we need to duplicate that first newline to preserve the
++            // original output.
++            if (! empty($matches[1])) {
++                if (str_starts_with($raw, "\r\n")) {
++                    $raw = "\r\n".$raw;
++                } elseif (str_starts_with($raw, "\n")) {
++                    $raw = "\n".$raw;
++                }
++            }
++
++            return ($matches[1] ?? '').$raw;
+         }, $result);
+ 
+         $this->rawBlocks = [];

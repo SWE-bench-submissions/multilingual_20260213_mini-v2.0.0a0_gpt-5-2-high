@@ -1,0 +1,22 @@
+diff --git a/crates/ruff_linter/src/rules/pyupgrade/rules/yield_in_for_loop.rs b/crates/ruff_linter/src/rules/pyupgrade/rules/yield_in_for_loop.rs
+index 02c96754b..720434784 100644
+--- a/crates/ruff_linter/src/rules/pyupgrade/rules/yield_in_for_loop.rs
++++ b/crates/ruff_linter/src/rules/pyupgrade/rules/yield_in_for_loop.rs
+@@ -123,6 +123,17 @@ pub(crate) fn yield_in_for_loop(checker: &mut Checker, stmt_for: &ast::StmtFor)
+         )
+         .unwrap_or(iter.range()),
+     );
++
++    // If the iterable is an unparenthesized tuple (e.g., `for x in y,: ...`), we need to
++    // parenthesize it, as `yield from y,` is a syntax error.
++    let contents = match iter.as_ref() {
++        Expr::Tuple(ast::ExprTuple {
++            parenthesized: false,
++            ..
++        }) => format!("({contents})"),
++        _ => contents.to_string(),
++    };
++
+     let contents = format!("yield from {contents}");
+     diagnostic.set_fix(Fix::unsafe_edit(Edit::range_replacement(
+         contents,

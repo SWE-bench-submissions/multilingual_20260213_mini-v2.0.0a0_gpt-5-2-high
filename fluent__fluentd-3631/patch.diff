@@ -1,0 +1,55 @@
+diff --git a/lib/fluent/event_router.rb b/lib/fluent/event_router.rb
+index 166b4b4f..83a72c65 100644
+--- a/lib/fluent/event_router.rb
++++ b/lib/fluent/event_router.rb
+@@ -117,7 +117,19 @@ module Fluent
+         callback.call(es)
+       end
+     rescue => e
+-      @emit_error_handler.handle_emits_error(tag, es, e)
++      if e.is_a?(Pipeline::OutputEmitError)
++        # RootAgent#handle_emits_error uses $! to output backtraces when @ERROR is not configured.
++        # Ensure that $! is the original error (not this wrapper) while handling.
++        original_backtrace = e.original_error.backtrace
++        begin
++          raise e.original_error
++        rescue => original
++          original.set_backtrace(original_backtrace) if original_backtrace
++          @emit_error_handler.handle_emits_error(tag, e.event_stream, original)
++        end
++      else
++        @emit_error_handler.handle_emits_error(tag, es, e)
++      end
+     end
+ 
+     def emit_error_event(tag, time, record, error)
+@@ -161,6 +173,16 @@ module Fluent
+     private
+ 
+     class Pipeline
++      class OutputEmitError < StandardError
++        attr_reader :event_stream, :original_error
++
++        def initialize(event_stream, original_error)
++          @event_stream = event_stream
++          @original_error = original_error
++          super("#{original_error.class}: #{original_error.message}")
++        end
++      end
++
+       def initialize
+         @filters = []
+         @output = nil
+@@ -178,7 +200,11 @@ module Fluent
+ 
+       def emit_events(tag, es)
+         processed = @optimizer.filter_stream(tag, es)
+-        @output.emit_events(tag, processed)
++        begin
++          @output.emit_events(tag, processed)
++        rescue => e
++          raise OutputEmitError.new(processed, e)
++        end
+       end
+ 
+       class FilterOptimizer

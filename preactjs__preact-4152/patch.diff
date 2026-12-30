@@ -1,0 +1,32 @@
+diff --git a/src/diff/children.js b/src/diff/children.js
+index 35874a64..721a97ba 100644
+--- a/src/diff/children.js
++++ b/src/diff/children.js
+@@ -72,14 +72,24 @@ export function diffChildren(
+ 			typeof childVNode == 'string' ||
+ 			typeof childVNode == 'number' ||
+ 			// eslint-disable-next-line valid-typeof
+-			typeof childVNode == 'bigint'
++			typeof childVNode == 'bigint' ||
++			// React also accepts boxed primitives (e.g. `new String('foo')`) as valid
++			// children and will render them as text.
++			childVNode instanceof String ||
++			childVNode instanceof Number ||
++			(typeof BigInt == 'function' && childVNode instanceof BigInt)
+ 		) {
++			// Coerce boxed primitives to their primitive value so that we can compare
++			// text node values correctly and enable our strict equality optimizations.
++			let normalizedText =
++				typeof childVNode == 'object' ? childVNode.valueOf() : childVNode;
++
+ 			childVNode = newParentVNode._children[i] = createVNode(
+ 				null,
+-				childVNode,
++				normalizedText,
+ 				null,
+ 				null,
+-				childVNode
++				normalizedText
+ 			);
+ 		} else if (isArray(childVNode)) {
+ 			childVNode = newParentVNode._children[i] = createVNode(

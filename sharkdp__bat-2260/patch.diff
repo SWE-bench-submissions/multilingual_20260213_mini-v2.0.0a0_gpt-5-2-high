@@ -1,0 +1,42 @@
+diff --git a/src/assets.rs b/src/assets.rs
+index f87d3934..04a3e9fa 100644
+--- a/src/assets.rs
++++ b/src/assets.rs
+@@ -205,7 +205,36 @@ impl HighlightingAssets {
+     ) -> Result<SyntaxReferenceInSet> {
+         let path = path.as_ref();
+ 
+-        let syntax_match = mapping.get_syntax_for(path);
++        // Determine syntax mappings (e.g. `--map-syntax`, built-in mappings like
++        // `*.conf`) while taking ignored suffixes (e.g. `--ignored-suffix
++        // .example`) into account.
++        //
++        // We first try to match the original path. Only if that fails do we
++        // retry with stripped suffixes. This keeps existing mappings that
++        // explicitly include the ignored suffix (e.g. `*.example`) working.
++        fn get_mapping_for_path<'a>(
++            mapping: &SyntaxMapping<'a>,
++            path: &Path,
++            ignored_suffixes: &IgnoredSuffixes,
++        ) -> Result<Option<MappingTarget<'a>>> {
++            if let Some(target) = mapping.get_syntax_for(path) {
++                return Ok(Some(target));
++            }
++            let file_name = match path.file_name() {
++                Some(file_name) => file_name,
++                None => return Ok(None),
++            };
++
++            ignored_suffixes.try_with_stripped_suffix(file_name, |stripped_file_name| {
++                let stripped_path = path.with_file_name(stripped_file_name);
++                get_mapping_for_path(mapping, &stripped_path, ignored_suffixes)
++            })
++        }
++
++        // Bind the ignored suffixes to a shorter lifetime so we can apply them
++        // to arbitrary file names.
++        let ignored_suffixes: &IgnoredSuffixes = &mapping.ignored_suffixes;
++        let syntax_match = get_mapping_for_path(mapping, path, ignored_suffixes)?;
+ 
+         if let Some(MappingTarget::MapToUnknown) = syntax_match {
+             return Err(Error::UndetectedSyntax(path.to_string_lossy().into()));

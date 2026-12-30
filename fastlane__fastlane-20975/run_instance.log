@@ -1,0 +1,177 @@
+2026-02-12 17:13:38,059 - INFO - Creating container for fastlane__fastlane-20975...
+2026-02-12 17:14:19,693 - INFO - Container for fastlane__fastlane-20975 created: 710dae64efb1f5cee80ba4f575fbe11a0619ab814adeb504678fe93d19ab632b
+2026-02-12 17:14:26,890 - INFO - Container for fastlane__fastlane-20975 started: 710dae64efb1f5cee80ba4f575fbe11a0619ab814adeb504678fe93d19ab632b
+2026-02-12 17:14:26,890 - INFO - Intermediate patch for fastlane__fastlane-20975 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/fastlane__fastlane-20975/patch.diff, now applying to container...
+2026-02-12 17:14:47,594 - INFO - >>>>> Applied Patch:
+Checking patch match/lib/match/storage/s3_storage.rb...
+Applied patch match/lib/match/storage/s3_storage.rb cleanly.
+
+2026-02-12 17:14:59,820 - INFO - Git diff before:
+diff --git a/match/lib/match/storage/s3_storage.rb b/match/lib/match/storage/s3_storage.rb
+index 3ef0c68ea..183c5139b 100644
+--- a/match/lib/match/storage/s3_storage.rb
++++ b/match/lib/match/storage/s3_storage.rb
+@@ -1,6 +1,7 @@
+ require 'fastlane_core/command_executor'
+ require 'fastlane_core/configuration/configuration'
+ require 'fastlane/helper/s3_client_helper'
++require 'pathname'
+ 
+ require_relative '../options'
+ require_relative '../module'
+@@ -102,10 +103,29 @@ module Match
+         self.working_directory = Dir.mktmpdir
+ 
+         s3_client.find_bucket!(s3_bucket).objects(prefix: s3_object_prefix).each do |object|
++          # S3 doesn't have real folders, however some clients (including the AWS Console)
++          # create "folder marker" objects ending with "/".
++          # Those cannot be downloaded as a file and would crash with
++          # "Is a directory @ rb_sysopen".
++          next if object.key.to_s.end_with?("/")
++
+           file_path = strip_s3_object_prefix(object.key) # :s3_object_prefix:team_id/path/to/file
+ 
+-          # strip s3_prefix from file_path
+-          download_path = File.join(self.working_directory, file_path)
++          # If the key equals the prefix (or a folder marker), `file_path` can become empty
++          # which would make File.join append a trailing slash, resulting in a directory path.
++          next if file_path.to_s.empty?
++
++          # Prevent absolute paths (leading "/") and path traversal ("../") from being
++          # written outside the working directory.
++          clean_relative_path = Pathname.new(file_path).cleanpath.to_s.sub(%r{^/+}, '')
++          next if clean_relative_path.empty? || clean_relative_path == "." || clean_relative_path.start_with?("../")
++
++          base = File.expand_path(self.working_directory)
++          download_path = File.expand_path(clean_relative_path, base)
++          unless download_path.start_with?(base + File::SEPARATOR)
++            UI.verbose("Skipping unexpected S3 object '#{object.key}' that resolves outside the working directory")
++            next
++          end
+ 
+           FileUtils.mkdir_p(File.expand_path("..", download_path))
+           UI.verbose("Downloading file from S3 '#{file_path}' on bucket #{self.s3_bucket}")
+@@ -168,18 +188,30 @@ module Match
+       private
+ 
+       def s3_object_path(file_name)
+-        sanitized = sanitize_file_name(file_name)
++        sanitized = sanitize_file_name(file_name).sub(%r{^/+}, '')
+         return sanitized if sanitized.start_with?(s3_object_prefix)
+ 
+-        s3_object_prefix + sanitized
++        prefix = s3_object_prefix.to_s
++        return sanitized if prefix.empty?
++
++        separator = prefix.end_with?("/") ? "" : "/"
++        prefix + separator + sanitized
+       end
+ 
+       def strip_s3_object_prefix(object_path)
+-        object_path.gsub(/^#{s3_object_prefix}/, "")
++        object_path = object_path.to_s
++
++        prefix = s3_object_prefix.to_s
++        return object_path if prefix.empty?
++
++        # Support both "prefix" and "prefix/" as object prefixes. Users frequently pass
++        # values without a trailing slash while their bucket contains keys under "prefix/".
++        stripped = object_path.gsub(/^#{Regexp.escape(prefix)}/, "")
++        return stripped.sub(%r{^/+}, '')
+       end
+ 
+       def sanitize_file_name(file_name)
+-        file_name.gsub(self.working_directory + "/", "")
++        file_name.to_s.gsub(self.working_directory + "/", "")
+       end
+ 
+       def currently_used_team_id
+2026-02-12 17:14:59,820 - INFO - Eval script for fastlane__fastlane-20975 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/fastlane__fastlane-20975/eval.sh; copying to container...
+2026-02-12 17:15:26,163 - INFO - Test runtime: 26.30 seconds
+2026-02-12 17:15:26,163 - INFO - Test output for fastlane__fastlane-20975 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/fastlane__fastlane-20975/test_output.txt
+2026-02-12 17:15:26,225 - INFO - Git diff after:
+diff --git a/match/lib/match/storage/s3_storage.rb b/match/lib/match/storage/s3_storage.rb
+index 3ef0c68ea..183c5139b 100644
+--- a/match/lib/match/storage/s3_storage.rb
++++ b/match/lib/match/storage/s3_storage.rb
+@@ -1,6 +1,7 @@
+ require 'fastlane_core/command_executor'
+ require 'fastlane_core/configuration/configuration'
+ require 'fastlane/helper/s3_client_helper'
++require 'pathname'
+ 
+ require_relative '../options'
+ require_relative '../module'
+@@ -102,10 +103,29 @@ module Match
+         self.working_directory = Dir.mktmpdir
+ 
+         s3_client.find_bucket!(s3_bucket).objects(prefix: s3_object_prefix).each do |object|
++          # S3 doesn't have real folders, however some clients (including the AWS Console)
++          # create "folder marker" objects ending with "/".
++          # Those cannot be downloaded as a file and would crash with
++          # "Is a directory @ rb_sysopen".
++          next if object.key.to_s.end_with?("/")
++
+           file_path = strip_s3_object_prefix(object.key) # :s3_object_prefix:team_id/path/to/file
+ 
+-          # strip s3_prefix from file_path
+-          download_path = File.join(self.working_directory, file_path)
++          # If the key equals the prefix (or a folder marker), `file_path` can become empty
++          # which would make File.join append a trailing slash, resulting in a directory path.
++          next if file_path.to_s.empty?
++
++          # Prevent absolute paths (leading "/") and path traversal ("../") from being
++          # written outside the working directory.
++          clean_relative_path = Pathname.new(file_path).cleanpath.to_s.sub(%r{^/+}, '')
++          next if clean_relative_path.empty? || clean_relative_path == "." || clean_relative_path.start_with?("../")
++
++          base = File.expand_path(self.working_directory)
++          download_path = File.expand_path(clean_relative_path, base)
++          unless download_path.start_with?(base + File::SEPARATOR)
++            UI.verbose("Skipping unexpected S3 object '#{object.key}' that resolves outside the working directory")
++            next
++          end
+ 
+           FileUtils.mkdir_p(File.expand_path("..", download_path))
+           UI.verbose("Downloading file from S3 '#{file_path}' on bucket #{self.s3_bucket}")
+@@ -168,18 +188,30 @@ module Match
+       private
+ 
+       def s3_object_path(file_name)
+-        sanitized = sanitize_file_name(file_name)
++        sanitized = sanitize_file_name(file_name).sub(%r{^/+}, '')
+         return sanitized if sanitized.start_with?(s3_object_prefix)
+ 
+-        s3_object_prefix + sanitized
++        prefix = s3_object_prefix.to_s
++        return sanitized if prefix.empty?
++
++        separator = prefix.end_with?("/") ? "" : "/"
++        prefix + separator + sanitized
+       end
+ 
+       def strip_s3_object_prefix(object_path)
+-        object_path.gsub(/^#{s3_object_prefix}/, "")
++        object_path = object_path.to_s
++
++        prefix = s3_object_prefix.to_s
++        return object_path if prefix.empty?
++
++        # Support both "prefix" and "prefix/" as object prefixes. Users frequently pass
++        # values without a trailing slash while their bucket contains keys under "prefix/".
++        stripped = object_path.gsub(/^#{Regexp.escape(prefix)}/, "")
++        return stripped.sub(%r{^/+}, '')
+       end
+ 
+       def sanitize_file_name(file_name)
+-        file_name.gsub(self.working_directory + "/", "")
++        file_name.to_s.gsub(self.working_directory + "/", "")
+       end
+ 
+       def currently_used_team_id
+2026-02-12 17:15:26,225 - INFO - Grading answer for fastlane__fastlane-20975...
+2026-02-12 17:15:26,226 - INFO - report: {'fastlane__fastlane-20975': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['downloads only file-like objects and skips folder-like objects - ./match/spec/storage/s3_storage_spec.rb[1:1:3:3]'], 'failure': []}, 'PASS_TO_PASS': {'success': ['reads the correct files from local storage - ./match/spec/storage/s3_storage_spec.rb[1:1:1:1]', 'uploads files to the correct path in remote storage - ./match/spec/storage/s3_storage_spec.rb[1:1:1:2]', 'uploads files with s3_object_prefix if set - ./match/spec/storage/s3_storage_spec.rb[1:1:1:3]', 'deletes files with correct paths - ./match/spec/storage/s3_storage_spec.rb[1:1:2:1]', 'deletes files with s3_object_prefix if set - ./match/spec/storage/s3_storage_spec.rb[1:1:2:2]', 'downloads to correct working directory - ./match/spec/storage/s3_storage_spec.rb[1:1:3:1]', 'downloads files and strips the s3_object_prefix for working_directory path - ./match/spec/storage/s3_storage_spec.rb[1:1:3:2]'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for fastlane__fastlane-20975: resolved: True
+2026-02-12 17:15:26,226 - INFO - Attempting to stop container sweb.eval.fastlane__fastlane-20975.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:15:50,840 - INFO - Attempting to remove container sweb.eval.fastlane__fastlane-20975.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:15:56,533 - INFO - Container sweb.eval.fastlane__fastlane-20975.mini-v2-final-gpt-5-2-high removed.

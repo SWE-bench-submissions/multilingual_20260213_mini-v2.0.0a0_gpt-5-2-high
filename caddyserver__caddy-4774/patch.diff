@@ -1,0 +1,70 @@
+diff --git a/caddyconfig/httpcaddyfile/addresses.go b/caddyconfig/httpcaddyfile/addresses.go
+index b33c0f05..3222d5eb 100644
+--- a/caddyconfig/httpcaddyfile/addresses.go
++++ b/caddyconfig/httpcaddyfile/addresses.go
+@@ -213,8 +213,15 @@ func (st *ServerType) listenerAddrsForServerBlockKey(sblock serverBlock, key str
+ 		lnHosts = append(lnHosts, cfgVal.Value.([]string)...)
+ 	}
+ 	if len(lnHosts) == 0 {
+-		if defaultBind, ok := options["default_bind"].(string); ok {
+-			lnHosts = []string{defaultBind}
++		if defaultBind, ok := options["default_bind"]; ok {
++			switch v := defaultBind.(type) {
++			case string:
++				lnHosts = []string{v}
++			case []string:
++				lnHosts = append([]string(nil), v...)
++			default:
++				return nil, fmt.Errorf("unexpected type for default_bind option: %T", defaultBind)
++			}
+ 		} else {
+ 			lnHosts = []string{""}
+ 		}
+diff --git a/caddyconfig/httpcaddyfile/options.go b/caddyconfig/httpcaddyfile/options.go
+index 65b03389..d19d7a76 100644
+--- a/caddyconfig/httpcaddyfile/options.go
++++ b/caddyconfig/httpcaddyfile/options.go
+@@ -29,7 +29,7 @@ func init() {
+ 	RegisterGlobalOption("debug", parseOptTrue)
+ 	RegisterGlobalOption("http_port", parseOptHTTPPort)
+ 	RegisterGlobalOption("https_port", parseOptHTTPSPort)
+-	RegisterGlobalOption("default_bind", parseOptSingleString)
++	RegisterGlobalOption("default_bind", parseOptDefaultBind)
+ 	RegisterGlobalOption("grace_period", parseOptDuration)
+ 	RegisterGlobalOption("default_sni", parseOptSingleString)
+ 	RegisterGlobalOption("order", parseOptOrder)
+@@ -56,6 +56,34 @@ func init() {
+ 
+ func parseOptTrue(d *caddyfile.Dispenser, _ interface{}) (interface{}, error) { return true, nil }
+ 
++func parseOptDefaultBind(d *caddyfile.Dispenser, existing interface{}) (interface{}, error) {
++	var addrs []string
++	if existing != nil {
++		switch v := existing.(type) {
++		case string:
++			addrs = append(addrs, v)
++		case []string:
++			addrs = append(addrs, v...)
++		default:
++			return nil, d.Errf("unexpected type for existing default_bind value: %T", existing)
++		}
++	}
++
++	d.Next() // consume option name
++	args := d.RemainingArgs()
++	if len(args) == 0 {
++		return nil, d.ArgErr()
++	}
++	addrs = append(addrs, args...)
++
++	// no blocks or extra tokens are supported
++	if d.Next() {
++		return nil, d.ArgErr()
++	}
++
++	return addrs, nil
++}
++
+ func parseOptHTTPPort(d *caddyfile.Dispenser, _ interface{}) (interface{}, error) {
+ 	var httpPort int
+ 	for d.Next() {

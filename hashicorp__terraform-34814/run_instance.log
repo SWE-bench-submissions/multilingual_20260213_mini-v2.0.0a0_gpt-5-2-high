@@ -1,0 +1,233 @@
+2026-02-12 17:27:11,070 - INFO - Creating container for hashicorp__terraform-34814...
+2026-02-12 17:27:18,455 - INFO - Container for hashicorp__terraform-34814 created: c6905ab2851a7326e797201e564cf54a5db2a54bcd0dee0359b265eb7e14450a
+2026-02-12 17:27:20,703 - INFO - Container for hashicorp__terraform-34814 started: c6905ab2851a7326e797201e564cf54a5db2a54bcd0dee0359b265eb7e14450a
+2026-02-12 17:27:20,703 - INFO - Intermediate patch for hashicorp__terraform-34814 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/hashicorp__terraform-34814/patch.diff, now applying to container...
+2026-02-12 17:27:39,080 - INFO - >>>>> Applied Patch:
+Checking patch internal/builtin/provisioners/file/resource_provisioner.go...
+Checking patch internal/builtin/provisioners/remote-exec/resource_provisioner.go...
+Applied patch internal/builtin/provisioners/file/resource_provisioner.go cleanly.
+Applied patch internal/builtin/provisioners/remote-exec/resource_provisioner.go cleanly.
+
+2026-02-12 17:27:46,527 - INFO - Git diff before:
+diff --git a/internal/builtin/provisioners/file/resource_provisioner.go b/internal/builtin/provisioners/file/resource_provisioner.go
+index 535a25a033..5c3f656607 100644
+--- a/internal/builtin/provisioners/file/resource_provisioner.go
++++ b/internal/builtin/provisioners/file/resource_provisioner.go
+@@ -9,6 +9,7 @@ import (
+ 	"fmt"
+ 	"io/ioutil"
+ 	"os"
++	"sync"
+ 
+ 	"github.com/hashicorp/terraform/internal/communicator"
+ 	"github.com/hashicorp/terraform/internal/configs/configschema"
+@@ -154,6 +155,27 @@ func getSrc(v cty.Value) (string, bool, error) {
+ 
+ // copyFiles is used to copy the files from a source to a destination
+ func copyFiles(ctx context.Context, comm communicator.Communicator, src, dst string) error {
++	var disconnectOnce sync.Once
++	disconnect := func() {
++		disconnectOnce.Do(func() {
++			_ = comm.Disconnect()
++		})
++	}
++	defer disconnect()
++
++	doneCh := make(chan struct{})
++	defer close(doneCh)
++
++	// If the provisioner is stopped while we are mid-flight, force-close the
++	// connection so any in-flight SSH operations unblock.
++	go func() {
++		select {
++		case <-ctx.Done():
++			disconnect()
++		case <-doneCh:
++		}
++	}()
++
+ 	retryCtx, cancel := context.WithTimeout(ctx, comm.Timeout())
+ 	defer cancel()
+ 
+@@ -165,13 +187,6 @@ func copyFiles(ctx context.Context, comm communicator.Communicator, src, dst str
+ 		return err
+ 	}
+ 
+-	// disconnect when the context is canceled, which will close this after
+-	// Apply as well.
+-	go func() {
+-		<-ctx.Done()
+-		comm.Disconnect()
+-	}()
+-
+ 	info, err := os.Stat(src)
+ 	if err != nil {
+ 		return err
+diff --git a/internal/builtin/provisioners/remote-exec/resource_provisioner.go b/internal/builtin/provisioners/remote-exec/resource_provisioner.go
+index 858730a54a..9049612efa 100644
+--- a/internal/builtin/provisioners/remote-exec/resource_provisioner.go
++++ b/internal/builtin/provisioners/remote-exec/resource_provisioner.go
+@@ -13,6 +13,7 @@ import (
+ 	"log"
+ 	"os"
+ 	"strings"
++	"sync"
+ 
+ 	"github.com/hashicorp/terraform/internal/communicator"
+ 	"github.com/hashicorp/terraform/internal/communicator/remote"
+@@ -230,6 +231,27 @@ func collectScripts(v cty.Value) ([]io.ReadCloser, error) {
+ 
+ // runScripts is used to copy and execute a set of scripts
+ func runScripts(ctx context.Context, o provisioners.UIOutput, comm communicator.Communicator, scripts []io.ReadCloser) error {
++	var disconnectOnce sync.Once
++	disconnect := func() {
++		disconnectOnce.Do(func() {
++			_ = comm.Disconnect()
++		})
++	}
++	defer disconnect()
++
++	doneCh := make(chan struct{})
++	defer close(doneCh)
++
++	// If the provisioner is stopped while we are mid-flight, force-close the
++	// connection so any in-flight SSH operations unblock.
++	go func() {
++		select {
++		case <-ctx.Done():
++			disconnect()
++		case <-doneCh:
++		}
++	}()
++
+ 	retryCtx, cancel := context.WithTimeout(ctx, comm.Timeout())
+ 	defer cancel()
+ 
+@@ -241,12 +263,6 @@ func runScripts(ctx context.Context, o provisioners.UIOutput, comm communicator.
+ 		return err
+ 	}
+ 
+-	// Wait for the context to end and then disconnect
+-	go func() {
+-		<-ctx.Done()
+-		comm.Disconnect()
+-	}()
+-
+ 	for _, script := range scripts {
+ 		var cmd *remote.Cmd
+2026-02-12 17:27:46,527 - INFO - Eval script for hashicorp__terraform-34814 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/hashicorp__terraform-34814/eval.sh; copying to container...
+2026-02-12 17:30:28,367 - INFO - Test runtime: 161.80 seconds
+2026-02-12 17:30:28,368 - INFO - Test output for hashicorp__terraform-34814 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/hashicorp__terraform-34814/test_output.txt
+2026-02-12 17:30:28,416 - INFO - Git diff after:
+diff --git a/internal/builtin/provisioners/file/resource_provisioner.go b/internal/builtin/provisioners/file/resource_provisioner.go
+index 535a25a033..5c3f656607 100644
+--- a/internal/builtin/provisioners/file/resource_provisioner.go
++++ b/internal/builtin/provisioners/file/resource_provisioner.go
+@@ -9,6 +9,7 @@ import (
+ 	"fmt"
+ 	"io/ioutil"
+ 	"os"
++	"sync"
+ 
+ 	"github.com/hashicorp/terraform/internal/communicator"
+ 	"github.com/hashicorp/terraform/internal/configs/configschema"
+@@ -154,6 +155,27 @@ func getSrc(v cty.Value) (string, bool, error) {
+ 
+ // copyFiles is used to copy the files from a source to a destination
+ func copyFiles(ctx context.Context, comm communicator.Communicator, src, dst string) error {
++	var disconnectOnce sync.Once
++	disconnect := func() {
++		disconnectOnce.Do(func() {
++			_ = comm.Disconnect()
++		})
++	}
++	defer disconnect()
++
++	doneCh := make(chan struct{})
++	defer close(doneCh)
++
++	// If the provisioner is stopped while we are mid-flight, force-close the
++	// connection so any in-flight SSH operations unblock.
++	go func() {
++		select {
++		case <-ctx.Done():
++			disconnect()
++		case <-doneCh:
++		}
++	}()
++
+ 	retryCtx, cancel := context.WithTimeout(ctx, comm.Timeout())
+ 	defer cancel()
+ 
+@@ -165,13 +187,6 @@ func copyFiles(ctx context.Context, comm communicator.Communicator, src, dst str
+ 		return err
+ 	}
+ 
+-	// disconnect when the context is canceled, which will close this after
+-	// Apply as well.
+-	go func() {
+-		<-ctx.Done()
+-		comm.Disconnect()
+-	}()
+-
+ 	info, err := os.Stat(src)
+ 	if err != nil {
+ 		return err
+diff --git a/internal/builtin/provisioners/remote-exec/resource_provisioner.go b/internal/builtin/provisioners/remote-exec/resource_provisioner.go
+index 858730a54a..9049612efa 100644
+--- a/internal/builtin/provisioners/remote-exec/resource_provisioner.go
++++ b/internal/builtin/provisioners/remote-exec/resource_provisioner.go
+@@ -13,6 +13,7 @@ import (
+ 	"log"
+ 	"os"
+ 	"strings"
++	"sync"
+ 
+ 	"github.com/hashicorp/terraform/internal/communicator"
+ 	"github.com/hashicorp/terraform/internal/communicator/remote"
+@@ -230,6 +231,27 @@ func collectScripts(v cty.Value) ([]io.ReadCloser, error) {
+ 
+ // runScripts is used to copy and execute a set of scripts
+ func runScripts(ctx context.Context, o provisioners.UIOutput, comm communicator.Communicator, scripts []io.ReadCloser) error {
++	var disconnectOnce sync.Once
++	disconnect := func() {
++		disconnectOnce.Do(func() {
++			_ = comm.Disconnect()
++		})
++	}
++	defer disconnect()
++
++	doneCh := make(chan struct{})
++	defer close(doneCh)
++
++	// If the provisioner is stopped while we are mid-flight, force-close the
++	// connection so any in-flight SSH operations unblock.
++	go func() {
++		select {
++		case <-ctx.Done():
++			disconnect()
++		case <-doneCh:
++		}
++	}()
++
+ 	retryCtx, cancel := context.WithTimeout(ctx, comm.Timeout())
+ 	defer cancel()
+ 
+@@ -241,12 +263,6 @@ func runScripts(ctx context.Context, o provisioners.UIOutput, comm communicator.
+ 		return err
+ 	}
+ 
+-	// Wait for the context to end and then disconnect
+-	go func() {
+-		<-ctx.Done()
+-		comm.Disconnect()
+-	}()
+-
+ 	for _, script := range scripts {
+ 		var cmd *remote.Cmd
+2026-02-12 17:30:28,416 - INFO - Grading answer for hashicorp__terraform-34814...
+2026-02-12 17:30:28,417 - INFO - report: {'hashicorp__terraform-34814': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['TestProvisionerTimeout'], 'failure': []}, 'PASS_TO_PASS': {'success': ['TestResourceProvider_Validate_good', 'TestResourceProvider_Validate_bad', 'TestResourceProvider_generateScript', 'TestResourceProvider_generateScriptEmptyInline', 'TestResourceProvider_CollectScripts_inline', 'TestResourceProvider_CollectScripts_script', 'TestResourceProvider_CollectScripts_scripts', 'TestResourceProvider_CollectScripts_scriptsEmpty', 'TestResourceProvisioner_StopClose', 'TestResourceProvisioner_connectionRequired', 'TestResourceProvisioner_nullsInOptionals', 'TestResourceProvisioner_nullsInOptionals/0', 'TestResourceProvisioner_nullsInOptionals/1', 'TestResourceProvisioner_nullsInOptionals/2', 'TestResourceProvisioner_nullsInOptionals/3', 'TestResourceProvisioner_nullsInOptionals/4'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for hashicorp__terraform-34814: resolved: True
+2026-02-12 17:30:28,417 - INFO - Attempting to stop container sweb.eval.hashicorp__terraform-34814.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:30:46,945 - INFO - Attempting to remove container sweb.eval.hashicorp__terraform-34814.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:30:48,551 - INFO - Container sweb.eval.hashicorp__terraform-34814.mini-v2-final-gpt-5-2-high removed.

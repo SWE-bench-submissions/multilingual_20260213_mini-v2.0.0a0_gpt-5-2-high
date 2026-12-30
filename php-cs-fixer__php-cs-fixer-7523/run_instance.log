@@ -1,0 +1,189 @@
+2026-02-12 17:37:43,836 - INFO - Creating container for php-cs-fixer__php-cs-fixer-7523...
+2026-02-12 17:37:51,077 - INFO - Container for php-cs-fixer__php-cs-fixer-7523 created: 8a7e1abab6260ef57dbfb5fc12728c87df0870cc0c4ec24c8953cd92a15c7fa2
+2026-02-12 17:37:56,060 - INFO - Container for php-cs-fixer__php-cs-fixer-7523 started: 8a7e1abab6260ef57dbfb5fc12728c87df0870cc0c4ec24c8953cd92a15c7fa2
+2026-02-12 17:37:56,060 - INFO - Intermediate patch for php-cs-fixer__php-cs-fixer-7523 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/php-cs-fixer__php-cs-fixer-7523/patch.diff, now applying to container...
+2026-02-12 17:37:57,680 - INFO - >>>>> Applied Patch:
+Checking patch src/Tokenizer/TokensAnalyzer.php...
+Applied patch src/Tokenizer/TokensAnalyzer.php cleanly.
+
+2026-02-12 17:37:58,039 - INFO - Git diff before:
+diff --git a/src/Tokenizer/TokensAnalyzer.php b/src/Tokenizer/TokensAnalyzer.php
+index 18ee04071..c8e4f1a51 100644
+--- a/src/Tokenizer/TokensAnalyzer.php
++++ b/src/Tokenizer/TokensAnalyzer.php
+@@ -540,6 +540,14 @@ public function isUnaryPredecessorOperator(int $index): bool
+ 
+         $prevToken = $tokens[$tokens->getPrevMeaningfulToken($index)];
+ 
++        if (
++            $token->equals('&')
++            && $prevToken->isGivenKind(T_STRING)
++            && $this->isReferenceAmpersandInFunctionSignature($index)
++        ) {
++            return true;
++        }
++
+         if (!$prevToken->equalsAny($disallowedPrevTokens)) {
+             return true;
+         }
+@@ -561,6 +569,65 @@ public function isUnaryPredecessorOperator(int $index): bool
+         return $prevToken->isGivenKind(T_FUNCTION);
+     }
+ 
++    private function isReferenceAmpersandInFunctionSignature(int $index): bool
++    {
++        $tokens = $this->tokens;
++
++        $nextMeaningfulIndex = $tokens->getNextMeaningfulToken($index);
++        if (!$tokens[$nextMeaningfulIndex]->isGivenKind(T_VARIABLE)) {
++            return false;
++        }
++
++        $parenthesisLevel = 0;
++        for ($i = $index; $i >= 0; --$i) {
++            if ($tokens[$i]->equals(')')) {
++                ++$parenthesisLevel;
++
++                continue;
++            }
++
++            if (!$tokens[$i]->equals('(')) {
++                continue;
++            }
++
++            if (0 === $parenthesisLevel) {
++                $openParenthesisIndex = $i;
++
++                break;
++            }
++
++            --$parenthesisLevel;
++        }
++
++        if (!isset($openParenthesisIndex)) {
++            return false;
++        }
++
++        $beforeOpenParenthesisIndex = $tokens->getPrevMeaningfulToken($openParenthesisIndex);
++
++        // skip & for `function & () {}` syntax
++        if ($tokens[$beforeOpenParenthesisIndex]->isGivenKind(CT::T_RETURN_REF)) {
++            $beforeOpenParenthesisIndex = $tokens->getPrevMeaningfulToken($beforeOpenParenthesisIndex);
++        }
++
++        if ($tokens[$beforeOpenParenthesisIndex]->isGivenKind([T_FUNCTION, T_FN])) {
++            return true;
++        }
++
++        // named function or method
++        if ($tokens[$beforeOpenParenthesisIndex]->isGivenKind(T_STRING)) {
++            $beforeFunctionNameIndex = $tokens->getPrevMeaningfulToken($beforeOpenParenthesisIndex);
++
++            if ($tokens[$beforeFunctionNameIndex]->isGivenKind(CT::T_RETURN_REF)) {
++                $beforeFunctionNameIndex = $tokens->getPrevMeaningfulToken($beforeFunctionNameIndex);
++            }
++
++            return $tokens[$beforeFunctionNameIndex]->isGivenKind(T_FUNCTION);
++        }
++
++        return false;
++    }
++
+     /**
+      * Checks if there is a binary operator under given index.
+      */
+2026-02-12 17:37:58,039 - INFO - Eval script for php-cs-fixer__php-cs-fixer-7523 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/php-cs-fixer__php-cs-fixer-7523/eval.sh; copying to container...
+2026-02-12 17:38:08,773 - INFO - Test runtime: 10.69 seconds
+2026-02-12 17:38:08,774 - INFO - Test output for php-cs-fixer__php-cs-fixer-7523 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/php-cs-fixer__php-cs-fixer-7523/test_output.txt
+2026-02-12 17:38:08,824 - INFO - Git diff after:
+diff --git a/src/Tokenizer/TokensAnalyzer.php b/src/Tokenizer/TokensAnalyzer.php
+index 18ee04071..c8e4f1a51 100644
+--- a/src/Tokenizer/TokensAnalyzer.php
++++ b/src/Tokenizer/TokensAnalyzer.php
+@@ -540,6 +540,14 @@ public function isUnaryPredecessorOperator(int $index): bool
+ 
+         $prevToken = $tokens[$tokens->getPrevMeaningfulToken($index)];
+ 
++        if (
++            $token->equals('&')
++            && $prevToken->isGivenKind(T_STRING)
++            && $this->isReferenceAmpersandInFunctionSignature($index)
++        ) {
++            return true;
++        }
++
+         if (!$prevToken->equalsAny($disallowedPrevTokens)) {
+             return true;
+         }
+@@ -561,6 +569,65 @@ public function isUnaryPredecessorOperator(int $index): bool
+         return $prevToken->isGivenKind(T_FUNCTION);
+     }
+ 
++    private function isReferenceAmpersandInFunctionSignature(int $index): bool
++    {
++        $tokens = $this->tokens;
++
++        $nextMeaningfulIndex = $tokens->getNextMeaningfulToken($index);
++        if (!$tokens[$nextMeaningfulIndex]->isGivenKind(T_VARIABLE)) {
++            return false;
++        }
++
++        $parenthesisLevel = 0;
++        for ($i = $index; $i >= 0; --$i) {
++            if ($tokens[$i]->equals(')')) {
++                ++$parenthesisLevel;
++
++                continue;
++            }
++
++            if (!$tokens[$i]->equals('(')) {
++                continue;
++            }
++
++            if (0 === $parenthesisLevel) {
++                $openParenthesisIndex = $i;
++
++                break;
++            }
++
++            --$parenthesisLevel;
++        }
++
++        if (!isset($openParenthesisIndex)) {
++            return false;
++        }
++
++        $beforeOpenParenthesisIndex = $tokens->getPrevMeaningfulToken($openParenthesisIndex);
++
++        // skip & for `function & () {}` syntax
++        if ($tokens[$beforeOpenParenthesisIndex]->isGivenKind(CT::T_RETURN_REF)) {
++            $beforeOpenParenthesisIndex = $tokens->getPrevMeaningfulToken($beforeOpenParenthesisIndex);
++        }
++
++        if ($tokens[$beforeOpenParenthesisIndex]->isGivenKind([T_FUNCTION, T_FN])) {
++            return true;
++        }
++
++        // named function or method
++        if ($tokens[$beforeOpenParenthesisIndex]->isGivenKind(T_STRING)) {
++            $beforeFunctionNameIndex = $tokens->getPrevMeaningfulToken($beforeOpenParenthesisIndex);
++
++            if ($tokens[$beforeFunctionNameIndex]->isGivenKind(CT::T_RETURN_REF)) {
++                $beforeFunctionNameIndex = $tokens->getPrevMeaningfulToken($beforeFunctionNameIndex);
++            }
++
++            return $tokens[$beforeFunctionNameIndex]->isGivenKind(T_FUNCTION);
++        }
++
++        return false;
++    }
++
+     /**
+      * Checks if there is a binary operator under given index.
+      */
+2026-02-12 17:38:08,825 - INFO - Grading answer for php-cs-fixer__php-cs-fixer-7523...
+2026-02-12 17:38:08,825 - INFO - report: {'php-cs-fixer__php-cs-fixer-7523': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['Binary Operator Spaces Fixer > Fix defaults with data set "reference in functions declarations"'], 'failure': []}, 'PASS_TO_PASS': {'success': ['Binary Operator Spaces Fixer > With tabs with data set #0', 'Binary Operator Spaces Fixer > With tabs with data set #1', 'Binary Operator Spaces Fixer > Configured with data set #0', 'Binary Operator Spaces Fixer > Configured with data set #1', 'Binary Operator Spaces Fixer > Configured with data set #2', 'Binary Operator Spaces Fixer > Configured with data set #3', 'Binary Operator Spaces Fixer > Configured with data set #4', 'Binary Operator Spaces Fixer > Configured with data set #5', 'Binary Operator Spaces Fixer > Configured with data set #6', 'Binary Operator Spaces Fixer > Configured with data set #7', 'Binary Operator Spaces Fixer > Configured with data set #8', 'Binary Operator Spaces Fixer > Configured with data set #9', 'Binary Operator Spaces Fixer > Configured with data set #10', 'Binary Operator Spaces Fixer > Configured with data set #11', 'Binary Operator Spaces Fixer > Configured with data set #12', 'Binary Operator Spaces Fixer > Configured with data set #13', 'Binary Operator Spaces Fixer > Configured with data set #14', 'Binary Operator Spaces Fixer > Configured with data set #15', 'Binary Operator Spaces Fixer > Configured with data set #16', 'Binary Operator Spaces Fixer > Configured with data set #17', 'Binary Operator Spaces Fixer > Configured with data set #18', 'Binary Operator Spaces Fixer > Configured with data set #19', 'Binary Operator Spaces Fixer > Configured with data set #20', 'Binary Operator Spaces Fixer > Configured with data set #21', 'Binary Operator Spaces Fixer > Configured with data set "do not align with nor touch strings"', 'Binary Operator Spaces Fixer > Configured with data set "do not align with declare"', 'Binary Operator Spaces Fixer > Configured with data set "do not align with multibyte character in array key"', 'Binary Operator Spaces Fixer > Configured with data set "align correctly with multibyte characters in array key"', 'Binary Operator Spaces Fixer > Configured with data set #22', 'Binary Operator Spaces Fixer > Configured with data set #23', 'Binary Operator Spaces Fixer > Configured with data set #24', 'Binary Operator Spaces Fixer > Configured with data set #25', 'Binary Operator Spaces Fixer > Configured with data set "align array destructuring"', 'Binary Operator Spaces Fixer > Configured with data set "align array destructuring with assignments"', 'Binary Operator Spaces Fixer > Configured with data set "multiple exceptions catch, default config"', 'Binary Operator Spaces Fixer > Configured with data set "multiple exceptions catch, no space config"', 'Binary Operator Spaces Fixer > Fix defaults with data set #0', 'Binary Operator Spaces Fixer > Fix defaults with data set #1', 'Binary Operator Spaces Fixer > Fix defaults with data set #2', 'Binary Operator Spaces Fixer > Fix defaults with data set #3', 'Binary Operator Spaces Fixer > Fix defaults with data set #4', 'Binary Operator Spaces Fixer > Fix defaults with data set #5', 'Binary Operator Spaces Fixer > Fix defaults with data set #6', 'Binary Operator Spaces Fixer > Fix defaults with data set #7', 'Binary Operator Spaces Fixer > Fix defaults with data set #8', 'Binary Operator Spaces Fixer > Fix defaults with data set #9', 'Binary Operator Spaces Fixer > Fix defaults with data set #10', 'Binary Operator Spaces Fixer > Fix defaults with data set #11', 'Binary Operator Spaces Fixer > Fix defaults with data set #12', 'Binary Operator Spaces Fixer > Fix defaults with data set #13', 'Binary Operator Spaces Fixer > Fix defaults with data set #14', 'Binary Operator Spaces Fixer > Fix defaults with data set #15', 'Binary Operator Spaces Fixer > Fix defaults with data set #16', 'Binary Operator Spaces Fixer > Fix defaults with data set #17', 'Binary Operator Spaces Fixer > Fix defaults with data set #18', 'Binary Operator Spaces Fixer > Fix defaults with data set #19', 'Binary Operator Spaces Fixer > Fix defaults with data set #20', 'Binary Operator Spaces Fixer > Fix defaults with data set #21', 'Binary Operator Spaces Fixer > Fix defaults with data set #22', 'Binary Operator Spaces Fixer > Fix defaults with data set #23', 'Binary Operator Spaces Fixer > Fix defaults with data set #24', 'Binary Operator Spaces Fixer > Fix defaults with data set #25', 'Binary Operator Spaces Fixer > Fix defaults with data set #26', 'Binary Operator Spaces Fixer > Fix defaults with data set #27', 'Binary Operator Spaces Fixer > Fix defaults with data set #28', 'Binary Operator Spaces Fixer > Fix defaults with data set #29', 'Binary Operator Spaces Fixer > Fix defaults with data set #30', 'Binary Operator Spaces Fixer > Fix defaults with data set #31', 'Binary Operator Spaces Fixer > Fix defaults with data set #32', 'Binary Operator Spaces Fixer > Fix defaults with data set #33', 'Binary Operator Spaces Fixer > Fix defaults with data set #34', 'Binary Operator Spaces Fixer > Fix defaults with data set #35', 'Binary Operator Spaces Fixer > Fix defaults with data set #36', 'Binary Operator Spaces Fixer > Fix defaults with data set #37', 'Binary Operator Spaces Fixer > Fix defaults with data set #38', 'Binary Operator Spaces Fixer > Fix defaults with data set #39', 'Binary Operator Spaces Fixer > Fix defaults with data set #40', 'Binary Operator Spaces Fixer > Unalign equals with data set #0', 'Binary Operator Spaces Fixer > Unalign equals with data set #1', 'Binary Operator Spaces Fixer > Unalign equals with data set #2', 'Binary Operator Spaces Fixer > Unalign equals with data set #3', 'Binary Operator Spaces Fixer > Unalign equals with data set #4', 'Binary Operator Spaces Fixer > Unalign equals with data set #5', 'Binary Operator Spaces Fixer > Wrong config item', 'Binary Operator Spaces Fixer > Wrong config type for operators', 'Binary Operator Spaces Fixer > Wrong config type for operators key', 'Binary Operator Spaces Fixer > Wrong config type for operators key value', 'Binary Operator Spaces Fixer > Unalign double arrow with data set #0', 'Binary Operator Spaces Fixer > Unalign double arrow with data set #1', 'Binary Operator Spaces Fixer > Unalign double arrow with data set #2', 'Binary Operator Spaces Fixer > Unalign double arrow with data set #3', 'Binary Operator Spaces Fixer > Unalign double arrow with data set #4', 'Binary Operator Spaces Fixer > Unalign double arrow with data set #5', 'Binary Operator Spaces Fixer > Unalign double arrow with data set #6', 'Binary Operator Spaces Fixer > Unalign double arrow with data set #7', 'Binary Operator Spaces Fixer > Unalign double arrow with data set #8', 'Binary Operator Spaces Fixer > Unalign double arrow with data set #9', 'Binary Operator Spaces Fixer > Unalign double arrow with data set #10', 'Binary Operator Spaces Fixer > Unalign double arrow with data set #11', 'Binary Operator Spaces Fixer > Unalign double arrow with data set #12', 'Binary Operator Spaces Fixer > Unalign double arrow with data set #13', 'Binary Operator Spaces Fixer > Unalign double arrow with data set #14', 'Binary Operator Spaces Fixer > Unalign double arrow with data set #15', 'Binary Operator Spaces Fixer > Unalign double arrow with data set #16', 'Binary Operator Spaces Fixer > Unalign double arrow with data set #17', 'Binary Operator Spaces Fixer > Unalign double arrow with data set #18', 'Binary Operator Spaces Fixer > Unalign double arrow with data set #19', 'Binary Operator Spaces Fixer > Unalign double arrow with data set #20', 'Binary Operator Spaces Fixer > Unalign double arrow with data set #21', 'Binary Operator Spaces Fixer > Unalign double arrow with data set #22', 'Binary Operator Spaces Fixer > Fix align equals with data set #0', 'Binary Operator Spaces Fixer > Fix align equals with data set #1', 'Binary Operator Spaces Fixer > Fix align equals with data set #2', 'Binary Operator Spaces Fixer > Fix align equals with data set #3', 'Binary Operator Spaces Fixer > Fix align equals with data set #4', 'Binary Operator Spaces Fixer > Fix align equals with data set #5', 'Binary Operator Spaces Fixer > Fix align equals with data set #6', 'Binary Operator Spaces Fixer > Fix align equals with data set #7', 'Binary Operator Spaces Fixer > Fix align equals with data set #8', 'Binary Operator Spaces Fixer > Fix align equals with data set #9', 'Binary Operator Spaces Fixer > Fix align equals with data set #10', 'Binary Operator Spaces Fixer > Fix align equals with data set #11', 'Binary Operator Spaces Fixer > Fix align equals with data set #12', 'Binary Operator Spaces Fixer > Fix align equals with data set #13', 'Binary Operator Spaces Fixer > Fix align equals with data set #14', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #0', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #1', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #2', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #3', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #4', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #5', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #6', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #7', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #8', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #9', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #10', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #11', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #12', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #13', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #14', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #15', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #16', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #17', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #18', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #19', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #20', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #21', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #22', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #23', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #24', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #25', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #26', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #27', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #28', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #29', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #30', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #31', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #32', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #33', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #34', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #35', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #36', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #37', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #38', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #39', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #40', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #41', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #42', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #43', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #44', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #45', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #46', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #47', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #48', 'Binary Operator Spaces Fixer > Fix align double arrow with data set #49', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #0', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #1', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #2', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #3', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #4', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #5', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #6', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #7', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #8', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #9', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #10', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #11', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #12', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #13', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #14', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #15', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #16', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #17', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #18', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #19', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #20', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #21', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #22', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #23', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #24', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #25', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #26', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #27', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #28', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #29', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #30', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #31', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #32', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #33', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #34', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #35', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #36', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #37', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #38', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #39', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #40', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #41', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #42', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #43', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #44', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #45', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #46', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #47', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #48', 'Binary Operator Spaces Fixer > Fix align scoped double arrow with data set #49', 'Binary Operator Spaces Fixer > Do not touch equals and arrow by config', 'Binary Operator Spaces Fixer > Fix php 74 with data set #0', 'Binary Operator Spaces Fixer > Fix php 74 with data set #1', 'Binary Operator Spaces Fixer > Union types are not changed', 'Binary Operator Spaces Fixer > Intersection types are not changed', 'Binary Operator Spaces Fixer > Is risky', 'Binary Operator Spaces Fixer > Fixer definitions', 'Binary Operator Spaces Fixer > Fixers are final', 'Binary Operator Spaces Fixer > Deprecated fixers have correct summary', 'Binary Operator Spaces Fixer > Fixer use insert slices when only insertions are performed', 'Binary Operator Spaces Fixer > Fixer configuration definitions'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for php-cs-fixer__php-cs-fixer-7523: resolved: True
+2026-02-12 17:38:08,825 - INFO - Attempting to stop container sweb.eval.php-cs-fixer__php-cs-fixer-7523.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:38:27,408 - INFO - Attempting to remove container sweb.eval.php-cs-fixer__php-cs-fixer-7523.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:38:29,628 - INFO - Container sweb.eval.php-cs-fixer__php-cs-fixer-7523.mini-v2-final-gpt-5-2-high removed.

@@ -1,0 +1,34 @@
+diff --git a/packages/reactivity/src/dep.ts b/packages/reactivity/src/dep.ts
+index 4ce73ac99..7a4f3df60 100644
+--- a/packages/reactivity/src/dep.ts
++++ b/packages/reactivity/src/dep.ts
+@@ -128,7 +128,10 @@ export class Dep {
+         // subs are notified and batched in reverse-order and then invoked in
+         // original order at the end of the batch, but onTrigger hooks should
+         // be invoked in original order here.
+-        for (let head = this.subsHead; head; head = head.nextSub) {
++        // subs can mutate during onTrigger hooks (e.g. stop itself / other
++        // effect), so cache the next pointer to avoid skipping subs.
++        for (let head = this.subsHead; head; ) {
++          const next = head.nextSub
+           if (
+             __DEV__ &&
+             head.sub.onTrigger &&
+@@ -143,10 +146,16 @@ export class Dep {
+               ),
+             )
+           }
++          head = next
+         }
+       }
+-      for (let link = this.subs; link; link = link.prevSub) {
++      // Sub list can be mutated while running sync effects (e.g. `stop()` in a
++      // `flush: 'sync'` watcher). Cache the prev pointer before notifying so we
++      // can continue iterating the remaining subs.
++      for (let link = this.subs; link; ) {
++        const prev = link.prevSub
+         link.sub.notify()
++        link = prev
+       }
+     } finally {
+       endBatch()

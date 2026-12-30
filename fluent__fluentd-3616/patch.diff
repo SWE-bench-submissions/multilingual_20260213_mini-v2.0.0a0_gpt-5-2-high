@@ -1,0 +1,35 @@
+diff --git a/lib/fluent/plugin/in_http.rb b/lib/fluent/plugin/in_http.rb
+index 17500e1a..59fe610a 100644
+--- a/lib/fluent/plugin/in_http.rb
++++ b/lib/fluent/plugin/in_http.rb
+@@ -310,6 +310,21 @@ module Fluent::Plugin
+         @parser_msgpack.parse(msgpack) do |_time, record|
+           return nil, record
+         end
++      elsif ndjson = params['ndjson']
++        records = []
++
++        ndjson.each_line do |line|
++          line = line.strip
++          next if line.empty?
++
++          @parser_json.parse(line) do |_time, record|
++            return nil, nil if record.nil?
++            records << record
++          end
++        end
++
++        return nil, nil if records.empty?
++        return nil, (records.size == 1 ? records.first : records)
+       elsif js = params['json']
+         @parser_json.parse(js) do |_time, record|
+           return nil, record
+@@ -563,6 +578,8 @@ module Fluent::Plugin
+         elsif @content_type =~ /^multipart\/form-data; boundary=(.+)/
+           boundary = WEBrick::HTTPUtils.dequote($1)
+           params.update WEBrick::HTTPUtils.parse_form_data(@body, boundary)
++        elsif @content_type =~ /^application\/(x-)?ndjson/i
++          params['ndjson'] = @body
+         elsif @content_type =~ /^application\/json/
+           params['json'] = @body
+         elsif @content_type =~ /^application\/msgpack/

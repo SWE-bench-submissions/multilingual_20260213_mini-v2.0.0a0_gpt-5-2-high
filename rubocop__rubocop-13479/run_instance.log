@@ -1,0 +1,145 @@
+2026-02-12 17:46:37,769 - INFO - Creating container for rubocop__rubocop-13479...
+2026-02-12 17:46:42,953 - INFO - Container for rubocop__rubocop-13479 created: be8c78b943dd06e3abb93c97faf1988e1658bd071d27244a7d229ae3dc538b3f
+2026-02-12 17:46:44,600 - INFO - Container for rubocop__rubocop-13479 started: be8c78b943dd06e3abb93c97faf1988e1658bd071d27244a7d229ae3dc538b3f
+2026-02-12 17:46:44,601 - INFO - Intermediate patch for rubocop__rubocop-13479 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/rubocop__rubocop-13479/patch.diff, now applying to container...
+2026-02-12 17:46:44,894 - INFO - >>>>> Applied Patch:
+Checking patch lib/rubocop/cop/layout/leading_comment_space.rb...
+Applied patch lib/rubocop/cop/layout/leading_comment_space.rb cleanly.
+
+2026-02-12 17:46:45,851 - INFO - Git diff before:
+diff --git a/lib/rubocop/cop/layout/leading_comment_space.rb b/lib/rubocop/cop/layout/leading_comment_space.rb
+index 068fd869f..c904eaf06 100644
+--- a/lib/rubocop/cop/layout/leading_comment_space.rb
++++ b/lib/rubocop/cop/layout/leading_comment_space.rb
+@@ -6,8 +6,9 @@ module RuboCop
+       # Checks whether comments have a leading space after the
+       # `#` denoting the start of the comment. The leading space is not
+       # required for some RDoc special syntax, like `#++`, `#--`,
+-      # `#:nodoc`, `=begin`- and `=end` comments, "shebang" directives,
+-      # or rackup options.
++      # `#:nodoc`, `=begin`- and `=end` comments, "shebang" directives
++      # (including multi-line shebang blocks used by some tools), or rackup
++      # options.
+       #
+       # @example
+       #
+@@ -95,6 +96,7 @@ module RuboCop
+         def on_new_investigation # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+           processed_source.comments.each do |comment|
+             next unless /\A(?!#\+\+|#--)(#+[^#\s=])/.match?(comment.text)
++            next if allowed_shebang_comment?(comment)
+             next if comment.loc.line == 1 && allowed_on_first_line?(comment)
+             next if doxygen_comment_style?(comment)
+             next if gemfile_ruby_comment?(comment)
+@@ -116,13 +118,37 @@ module RuboCop
+         end
+ 
+         def allowed_on_first_line?(comment)
+-          shebang?(comment) || (rackup_config_file? && rackup_options?(comment))
++          rackup_config_file? && rackup_options?(comment)
+         end
+ 
+         def shebang?(comment)
+           comment.text.start_with?('#!')
+         end
+ 
++        def allowed_shebang_comment?(comment)
++          return false unless shebang?(comment)
++
++          # Some tools (e.g. `nix-shell`) use a multi-line shebang block, where
++          # each line begins with `#!` and must appear at the top of the file.
++          comment.loc.line <= consecutive_shebang_line_count
++        end
++
++        def consecutive_shebang_line_count
++          @consecutive_shebang_line_count ||=
++            leading_comment_lines.take_while { |line| line.start_with?('#!') }.size
++        end
++
++        def leading_comment_lines
++          first_non_comment_token = processed_source.tokens.find { |token| !token.comment? }
++
++          if first_non_comment_token
++            # `line` is 1-indexed so we need to subtract 1 to get the array index.
++            processed_source.lines[0...first_non_comment_token.line - 1]
++          else
++            processed_source.lines
++          end
++        end
++
+         def rackup_options?(comment)
+           comment.text.start_with?('#\\')
+         end
+2026-02-12 17:46:45,851 - INFO - Eval script for rubocop__rubocop-13479 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/rubocop__rubocop-13479/eval.sh; copying to container...
+2026-02-12 17:46:54,808 - INFO - Test runtime: 8.92 seconds
+2026-02-12 17:46:54,808 - INFO - Test output for rubocop__rubocop-13479 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/rubocop__rubocop-13479/test_output.txt
+2026-02-12 17:46:54,858 - INFO - Git diff after:
+diff --git a/lib/rubocop/cop/layout/leading_comment_space.rb b/lib/rubocop/cop/layout/leading_comment_space.rb
+index 068fd869f..c904eaf06 100644
+--- a/lib/rubocop/cop/layout/leading_comment_space.rb
++++ b/lib/rubocop/cop/layout/leading_comment_space.rb
+@@ -6,8 +6,9 @@ module RuboCop
+       # Checks whether comments have a leading space after the
+       # `#` denoting the start of the comment. The leading space is not
+       # required for some RDoc special syntax, like `#++`, `#--`,
+-      # `#:nodoc`, `=begin`- and `=end` comments, "shebang" directives,
+-      # or rackup options.
++      # `#:nodoc`, `=begin`- and `=end` comments, "shebang" directives
++      # (including multi-line shebang blocks used by some tools), or rackup
++      # options.
+       #
+       # @example
+       #
+@@ -95,6 +96,7 @@ module RuboCop
+         def on_new_investigation # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+           processed_source.comments.each do |comment|
+             next unless /\A(?!#\+\+|#--)(#+[^#\s=])/.match?(comment.text)
++            next if allowed_shebang_comment?(comment)
+             next if comment.loc.line == 1 && allowed_on_first_line?(comment)
+             next if doxygen_comment_style?(comment)
+             next if gemfile_ruby_comment?(comment)
+@@ -116,13 +118,37 @@ module RuboCop
+         end
+ 
+         def allowed_on_first_line?(comment)
+-          shebang?(comment) || (rackup_config_file? && rackup_options?(comment))
++          rackup_config_file? && rackup_options?(comment)
+         end
+ 
+         def shebang?(comment)
+           comment.text.start_with?('#!')
+         end
+ 
++        def allowed_shebang_comment?(comment)
++          return false unless shebang?(comment)
++
++          # Some tools (e.g. `nix-shell`) use a multi-line shebang block, where
++          # each line begins with `#!` and must appear at the top of the file.
++          comment.loc.line <= consecutive_shebang_line_count
++        end
++
++        def consecutive_shebang_line_count
++          @consecutive_shebang_line_count ||=
++            leading_comment_lines.take_while { |line| line.start_with?('#!') }.size
++        end
++
++        def leading_comment_lines
++          first_non_comment_token = processed_source.tokens.find { |token| !token.comment? }
++
++          if first_non_comment_token
++            # `line` is 1-indexed so we need to subtract 1 to get the array index.
++            processed_source.lines[0...first_non_comment_token.line - 1]
++          else
++            processed_source.lines
++          end
++        end
++
+         def rackup_options?(comment)
+           comment.text.start_with?('#\\')
+         end
+2026-02-12 17:46:54,858 - INFO - Grading answer for rubocop__rubocop-13479...
+2026-02-12 17:46:54,859 - INFO - report: {'rubocop__rubocop-13479': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['does not register an offense for a multiline shebang starting on the first line'], 'failure': []}, 'PASS_TO_PASS': {'success': ['accepts =begin/=end comments', 'accepts sprockets directives', 'does not register an offense for # followed by no text', 'does not register an offense for #! on first line', 'does not register an offense for #\\ on first line', 'does not register an offense for more than one #', 'does not register an offense for more than one space', 'does not register an offense for only #s', 'does not register an offense when using RBS::Inline annotation', 'does not register an offense when using Steep annotation', 'does not register an offense when using `#++` or `#--`', 'does not register an offense when using ruby config as comment', 'does not register offense when using Doxygen style', 'registers an offense and corrects #! after the first line', 'registers an offense and corrects #\\ after the first line', 'registers an offense and corrects #\\ on first line', 'registers an offense and corrects comment without leading space', 'registers an offense and corrects for #\\ after the first line', 'registers an offense and corrects for a multiline shebang starting after the first line', 'registers an offense and corrects using Doxygen style', 'registers an offense and corrects using RBS::Inline annotation', 'registers an offense and corrects using Steep annotation', 'registers an offense when starting `:`', 'registers an offense when using `#+` or `#-` as they are not RDoc comments', 'registers an offense when using ruby config as comment'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for rubocop__rubocop-13479: resolved: True
+2026-02-12 17:46:54,859 - INFO - Attempting to stop container sweb.eval.rubocop__rubocop-13479.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:47:12,647 - INFO - Attempting to remove container sweb.eval.rubocop__rubocop-13479.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:47:13,034 - INFO - Container sweb.eval.rubocop__rubocop-13479.mini-v2-final-gpt-5-2-high removed.

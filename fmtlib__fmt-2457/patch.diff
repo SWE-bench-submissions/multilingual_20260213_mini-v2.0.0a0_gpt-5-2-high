@@ -1,0 +1,102 @@
+diff --git a/include/fmt/ranges.h b/include/fmt/ranges.h
+index a35c0664..e1fc06c8 100644
+--- a/include/fmt/ranges.h
++++ b/include/fmt/ranges.h
+@@ -627,46 +627,69 @@ using tuple_arg_join = tuple_join_view<Char, T...>;
+ 
+ template <typename Char, typename... T>
+ struct formatter<tuple_join_view<Char, T...>, Char> {
++ private:
++  std::tuple<formatter<remove_cvref_t<T>, Char>...> formatters_;
++
++ public:
+   template <typename ParseContext>
+-  FMT_CONSTEXPR auto parse(ParseContext& ctx) -> decltype(ctx.begin()) {
+-    return ctx.begin();
++  FMT_CONSTEXPR auto parse(ParseContext& ctx)
++      -> enable_if_t<sizeof...(T) == 0, decltype(ctx.begin())> {
++    // Consume format specifications even though there are no tuple elements.
++    // It is not possible to validate them against an element type.
++    detail::dynamic_format_specs<Char> specs;
++    detail::dynamic_specs_handler<ParseContext> handler(specs, ctx);
++    return detail::parse_format_specs(ctx.begin(), ctx.end(), handler);
+   }
+ 
+-  template <typename FormatContext>
+-  auto format(const tuple_join_view<Char, T...>& value, FormatContext& ctx) ->
+-      typename FormatContext::iterator {
+-    return format(value, ctx, detail::make_index_sequence<sizeof...(T)>{});
++  template <typename ParseContext>
++  FMT_CONSTEXPR auto parse(ParseContext& ctx)
++      -> enable_if_t<sizeof...(T) != 0, decltype(ctx.begin())> {
++    auto initial_ctx = ctx;
++    auto it = std::get<0>(formatters_).parse(ctx);
++    parse_tail(initial_ctx, it,
++               detail::make_index_sequence<sizeof...(T) - 1>{});
++    return it;
+   }
+ 
+- private:
+-  template <typename FormatContext, size_t... N>
+-  auto format(const tuple_join_view<Char, T...>& value, FormatContext& ctx,
+-              detail::index_sequence<N...>) ->
+-      typename FormatContext::iterator {
+-    using std::get;
+-    return format_args(value, ctx, get<N>(value.tuple)...);
++  template <typename FormatContext>
++  auto format(const tuple_join_view<Char, T...>& value, FormatContext& ctx)
++      -> typename FormatContext::iterator {
++    return format_args<0>(value, ctx);
+   }
+ 
+-  template <typename FormatContext>
+-  auto format_args(const tuple_join_view<Char, T...>&, FormatContext& ctx) ->
+-      typename FormatContext::iterator {
+-    // NOTE: for compilers that support C++17, this empty function instantiation
+-    // can be replaced with a constexpr branch in the variadic overload.
++ private:
++  template <size_t I, typename FormatContext>
++  auto format_args(const tuple_join_view<Char, T...>&, FormatContext& ctx)
++      -> enable_if_t<I == sizeof...(T), typename FormatContext::iterator> {
+     return ctx.out();
+   }
+ 
+-  template <typename FormatContext, typename Arg, typename... Args>
+-  auto format_args(const tuple_join_view<Char, T...>& value, FormatContext& ctx,
+-                   const Arg& arg, const Args&... args) ->
+-      typename FormatContext::iterator {
+-    using base = formatter<typename std::decay<Arg>::type, Char>;
+-    auto out = base().format(arg, ctx);
+-    if (sizeof...(Args) > 0) {
+-      out = std::copy(value.sep.begin(), value.sep.end(), out);
++  template <size_t I, typename FormatContext>
++  auto format_args(const tuple_join_view<Char, T...>& value, FormatContext& ctx)
++      -> enable_if_t<I < sizeof...(T), typename FormatContext::iterator> {
++    using std::get;
++    auto out = get<I>(formatters_).format(get<I>(value.tuple), ctx);
++    if (I + 1 < sizeof...(T)) {
++      out = detail::copy_str<Char>(value.sep.begin(), value.sep.end(), out);
+       ctx.advance_to(out);
+-      return format_args(value, ctx, args...);
+     }
+-    return out;
++    return format_args<I + 1>(value, ctx);
++  }
++
++  template <size_t I, typename ParseContext>
++  FMT_CONSTEXPR void parse_one(ParseContext& initial_ctx,
++                              typename ParseContext::iterator it) {
++    auto ctx_copy = initial_ctx;
++    auto it2 = std::get<I>(formatters_).parse(ctx_copy);
++    if (it2 != it) initial_ctx.on_error("invalid format specifier");
++  }
++
++  template <typename ParseContext, size_t... N>
++  FMT_CONSTEXPR void parse_tail(ParseContext& initial_ctx,
++                               typename ParseContext::iterator it,
++                               detail::index_sequence<N...>) {
++    using swallow = int[];
++    (void)swallow{0, (parse_one<N + 1>(initial_ctx, it), 0)...};
+   }
+ };
+ 

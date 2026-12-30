@@ -1,0 +1,303 @@
+2026-02-12 17:47:22,531 - INFO - Creating container for sharkdp__bat-2835...
+2026-02-12 17:47:28,213 - INFO - Container for sharkdp__bat-2835 created: 053d5ee2bd56c18c8320fa2b1b4636323f695ee5900c2d405263c9eab0fcd1aa
+2026-02-12 17:47:30,810 - INFO - Container for sharkdp__bat-2835 started: 053d5ee2bd56c18c8320fa2b1b4636323f695ee5900c2d405263c9eab0fcd1aa
+2026-02-12 17:47:30,810 - INFO - Intermediate patch for sharkdp__bat-2835 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/sharkdp__bat-2835/patch.diff, now applying to container...
+2026-02-12 17:47:31,064 - INFO - >>>>> Applied Patch:
+Checking patch src/printer.rs...
+Applied patch src/printer.rs cleanly.
+
+2026-02-12 17:47:31,598 - INFO - Git diff before:
+diff --git a/src/printer.rs b/src/printer.rs
+index cb80edc4..978d777d 100644
+--- a/src/printer.rs
++++ b/src/printer.rs
+@@ -302,6 +302,79 @@ impl<'a> InteractivePrinter<'a> {
+         }
+     }
+ 
++
++    fn header_indent_width(&self) -> usize {
++        // This needs to match the displayed indentation produced by
++        // `print_header_component_indent`.
++        let grid_width = if self.config.style_components.grid() && self.panel_width > 0 {
++            2
++        } else {
++            0
++        };
++        self.panel_width + grid_width
++    }
++
++    fn push_wrapped_header_char(
++        segments: &mut Vec<(Option<Style>, String)>,
++        style: Option<Style>,
++        c: char,
++    ) {
++        if let Some((last_style, last_text)) = segments.last_mut() {
++            if *last_style == style {
++                last_text.push(c);
++                return;
++            }
++        }
++        segments.push((style, c.to_string()));
++    }
++
++    fn flush_wrapped_header_line(
++        &mut self,
++        handle: &mut OutputHandle,
++        segments: &mut Vec<(Option<Style>, String)>,
++    ) -> Result<()> {
++        self.print_header_component_indent(handle)?;
++
++        for (style, text) in segments.drain(..) {
++            match style {
++                Some(style) => write!(handle, "{}", style.paint(text))?,
++                None => write!(handle, "{}", text)?,
++            }
++        }
++
++        writeln!(handle)?;
++        Ok(())
++    }
++
++    fn print_wrapped_header_spans(
++        &mut self,
++        handle: &mut OutputHandle,
++        spans: &[(Option<Style>, &str)],
++    ) -> Result<()> {
++        let indent_width = self.header_indent_width();
++        let max_width = self.config.term_width.saturating_sub(indent_width).max(1);
++
++        let mut line_segments: Vec<(Option<Style>, String)> = Vec::new();
++        let mut current_width = 0usize;
++
++        for &(style, text) in spans {
++            for c in text.chars() {
++                let cw = c.width().unwrap_or(0);
++
++                if current_width > 0 && current_width + cw > max_width {
++                    self.flush_wrapped_header_line(handle, &mut line_segments)?;
++                    current_width = 0;
++                }
++
++                Self::push_wrapped_header_char(&mut line_segments, style, c);
++                current_width += cw;
++            }
++        }
++
++        self.flush_wrapped_header_line(handle, &mut line_segments)?;
++        Ok(())
++    }
++
+     fn preprocess(&self, text: &str, cursor: &mut usize) -> String {
+         if self.config.tab_width > 0 {
+             return expand_tabs(text, self.config.tab_width, cursor);
+@@ -377,30 +450,36 @@ impl<'a> Printer for InteractivePrinter<'a> {
+             }
+         }
+ 
+-        header_components.iter().try_for_each(|component| {
+-            self.print_header_component_indent(handle)?;
++        header_components.iter().try_for_each(|component| match component {
++            StyleComponent::HeaderFilename => {
++                let kind_prefix = description
++                    .kind()
++                    .map(|kind| format!("{}: ", kind))
++                    .unwrap_or_else(|| "".into());
+ 
+-            match component {
+-                StyleComponent::HeaderFilename => writeln!(
++                self.print_wrapped_header_spans(
+                     handle,
+-                    "{}{}{}",
+-                    description
+-                        .kind()
+-                        .map(|kind| format!("{}: ", kind))
+-                        .unwrap_or_else(|| "".into()),
+-                    self.colors.header_value.paint(description.title()),
+-                    mode
+-                ),
+-
+-                StyleComponent::HeaderFilesize => {
+-                    let bsize = metadata
+-                        .size
+-                        .map(|s| format!("{}", ByteSize(s)))
+-                        .unwrap_or_else(|| "-".into());
+-                    writeln!(handle, "Size: {}", self.colors.header_value.paint(bsize))
+-                }
+-                _ => Ok(()),
++                    &[
++                        (None, kind_prefix.as_str()),
++                        (Some(self.colors.header_value), description.title()),
++                        (None, mode),
++                    ],
++                )
+             }
++
++            StyleComponent::HeaderFilesize => {
++                let bsize = metadata
++                    .size
++                    .map(|s| format!("{}", ByteSize(s)))
++                    .unwrap_or_else(|| "-".into());
++
++                self.print_wrapped_header_spans(
++                    handle,
++                    &[(None, "Size: "), (Some(self.colors.header_value), bsize.as_str())],
++                )
++            }
++
++            _ => Ok(()),
+         })?;
+ 
+         if self.config.style_components.grid() {
+2026-02-12 17:47:31,598 - INFO - Eval script for sharkdp__bat-2835 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/sharkdp__bat-2835/eval.sh; copying to container...
+2026-02-12 17:48:58,202 - INFO - Test runtime: 86.52 seconds
+2026-02-12 17:48:58,204 - INFO - Test output for sharkdp__bat-2835 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/sharkdp__bat-2835/test_output.txt
+2026-02-12 17:48:58,254 - INFO - Git diff after:
+diff --git a/src/printer.rs b/src/printer.rs
+index cb80edc4..978d777d 100644
+--- a/src/printer.rs
++++ b/src/printer.rs
+@@ -302,6 +302,79 @@ impl<'a> InteractivePrinter<'a> {
+         }
+     }
+ 
++
++    fn header_indent_width(&self) -> usize {
++        // This needs to match the displayed indentation produced by
++        // `print_header_component_indent`.
++        let grid_width = if self.config.style_components.grid() && self.panel_width > 0 {
++            2
++        } else {
++            0
++        };
++        self.panel_width + grid_width
++    }
++
++    fn push_wrapped_header_char(
++        segments: &mut Vec<(Option<Style>, String)>,
++        style: Option<Style>,
++        c: char,
++    ) {
++        if let Some((last_style, last_text)) = segments.last_mut() {
++            if *last_style == style {
++                last_text.push(c);
++                return;
++            }
++        }
++        segments.push((style, c.to_string()));
++    }
++
++    fn flush_wrapped_header_line(
++        &mut self,
++        handle: &mut OutputHandle,
++        segments: &mut Vec<(Option<Style>, String)>,
++    ) -> Result<()> {
++        self.print_header_component_indent(handle)?;
++
++        for (style, text) in segments.drain(..) {
++            match style {
++                Some(style) => write!(handle, "{}", style.paint(text))?,
++                None => write!(handle, "{}", text)?,
++            }
++        }
++
++        writeln!(handle)?;
++        Ok(())
++    }
++
++    fn print_wrapped_header_spans(
++        &mut self,
++        handle: &mut OutputHandle,
++        spans: &[(Option<Style>, &str)],
++    ) -> Result<()> {
++        let indent_width = self.header_indent_width();
++        let max_width = self.config.term_width.saturating_sub(indent_width).max(1);
++
++        let mut line_segments: Vec<(Option<Style>, String)> = Vec::new();
++        let mut current_width = 0usize;
++
++        for &(style, text) in spans {
++            for c in text.chars() {
++                let cw = c.width().unwrap_or(0);
++
++                if current_width > 0 && current_width + cw > max_width {
++                    self.flush_wrapped_header_line(handle, &mut line_segments)?;
++                    current_width = 0;
++                }
++
++                Self::push_wrapped_header_char(&mut line_segments, style, c);
++                current_width += cw;
++            }
++        }
++
++        self.flush_wrapped_header_line(handle, &mut line_segments)?;
++        Ok(())
++    }
++
+     fn preprocess(&self, text: &str, cursor: &mut usize) -> String {
+         if self.config.tab_width > 0 {
+             return expand_tabs(text, self.config.tab_width, cursor);
+@@ -377,30 +450,36 @@ impl<'a> Printer for InteractivePrinter<'a> {
+             }
+         }
+ 
+-        header_components.iter().try_for_each(|component| {
+-            self.print_header_component_indent(handle)?;
++        header_components.iter().try_for_each(|component| match component {
++            StyleComponent::HeaderFilename => {
++                let kind_prefix = description
++                    .kind()
++                    .map(|kind| format!("{}: ", kind))
++                    .unwrap_or_else(|| "".into());
+ 
+-            match component {
+-                StyleComponent::HeaderFilename => writeln!(
++                self.print_wrapped_header_spans(
+                     handle,
+-                    "{}{}{}",
+-                    description
+-                        .kind()
+-                        .map(|kind| format!("{}: ", kind))
+-                        .unwrap_or_else(|| "".into()),
+-                    self.colors.header_value.paint(description.title()),
+-                    mode
+-                ),
+-
+-                StyleComponent::HeaderFilesize => {
+-                    let bsize = metadata
+-                        .size
+-                        .map(|s| format!("{}", ByteSize(s)))
+-                        .unwrap_or_else(|| "-".into());
+-                    writeln!(handle, "Size: {}", self.colors.header_value.paint(bsize))
+-                }
+-                _ => Ok(()),
++                    &[
++                        (None, kind_prefix.as_str()),
++                        (Some(self.colors.header_value), description.title()),
++                        (None, mode),
++                    ],
++                )
+             }
++
++            StyleComponent::HeaderFilesize => {
++                let bsize = metadata
++                    .size
++                    .map(|s| format!("{}", ByteSize(s)))
++                    .unwrap_or_else(|| "-".into());
++
++                self.print_wrapped_header_spans(
++                    handle,
++                    &[(None, "Size: "), (Some(self.colors.header_value), bsize.as_str())],
++                )
++            }
++
++            _ => Ok(()),
+         })?;
+ 
+         if self.config.style_components.grid() {
+2026-02-12 17:48:58,254 - INFO - Grading answer for sharkdp__bat-2835...
+2026-02-12 17:48:58,254 - INFO - report: {'sharkdp__bat-2835': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['header_very_narrow_terminal'], 'failure': []}, 'PASS_TO_PASS': {'success': ['header_full_binary', 'header_binary', 'header_default_is_default', 'header_arg_overrides_env', 'header_env_basic', 'header_full_basic', 'header_full_padding', 'header_default', 'header_basic', 'header_full_padding_rule', 'header_padding_rule', 'header_padding'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for sharkdp__bat-2835: resolved: True
+2026-02-12 17:48:58,255 - INFO - Attempting to stop container sweb.eval.sharkdp__bat-2835.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:49:17,244 - INFO - Attempting to remove container sweb.eval.sharkdp__bat-2835.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:49:19,001 - INFO - Container sweb.eval.sharkdp__bat-2835.mini-v2-final-gpt-5-2-high removed.

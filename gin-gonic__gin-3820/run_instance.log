@@ -1,0 +1,177 @@
+2026-02-12 17:19:01,953 - INFO - Creating container for gin-gonic__gin-3820...
+2026-02-12 17:19:25,066 - INFO - Container for gin-gonic__gin-3820 created: ee6da4a3daed0b4cc63da8f6016dd0d9f287be757435702f05645a74e1282666
+2026-02-12 17:19:28,177 - INFO - Container for gin-gonic__gin-3820 started: ee6da4a3daed0b4cc63da8f6016dd0d9f287be757435702f05645a74e1282666
+2026-02-12 17:19:28,177 - INFO - Intermediate patch for gin-gonic__gin-3820 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/gin-gonic__gin-3820/patch.diff, now applying to container...
+2026-02-12 17:19:31,835 - INFO - >>>>> Applied Patch:
+Checking patch binding/multipart_form_mapping.go...
+Applied patch binding/multipart_form_mapping.go cleanly.
+
+2026-02-12 17:19:37,231 - INFO - Git diff before:
+diff --git a/binding/multipart_form_mapping.go b/binding/multipart_form_mapping.go
+index 4ebe832..b035716 100644
+--- a/binding/multipart_form_mapping.go
++++ b/binding/multipart_form_mapping.go
+@@ -21,10 +21,28 @@ var (
+ 
+ 	// ErrMultiFileHeaderLenInvalid array for []*multipart.FileHeader len invalid
+ 	ErrMultiFileHeaderLenInvalid = errors.New("unsupported len of array for []*multipart.FileHeader")
++
++	multipartFileHeaderType = reflect.TypeOf(multipart.FileHeader{})
+ )
+ 
+ // TrySet tries to set a value by the multipart request with the binding a form file
+ func (r *multipartRequest) TrySet(value reflect.Value, field reflect.StructField, key string, opt setOptions) (bool, error) {
++	// multipart.FileHeader is a special case.
++	//
++	// When browsers send a multipart field for a file input without selecting a file,
++	// the part can be represented with filename="". In this case net/http may expose
++	// it as a regular form value (MultipartForm.Value) rather than MultipartForm.File.
++	//
++	// Treating such an empty value as JSON (the default behavior for struct fields)
++	// results in an error like: "unexpected end of JSON input".
++	if isMultipartFileHeaderValue(value) {
++		files := filterEmptyMultipartFiles(r.MultipartForm.File[key])
++		if len(files) == 0 {
++			return false, nil
++		}
++		return setByMultipartFormFile(value, field, files)
++	}
++
+ 	if files := r.MultipartForm.File[key]; len(files) != 0 {
+ 		return setByMultipartFormFile(value, field, files)
+ 	}
+@@ -32,6 +50,45 @@ func (r *multipartRequest) TrySet(value reflect.Value, field reflect.StructField
+ 	return setByForm(value, field, r.MultipartForm.Value, key, opt)
+ }
+ 
++func isMultipartFileHeaderValue(value reflect.Value) bool {
++	t := value.Type()
++	for t.Kind() == reflect.Ptr {
++		t = t.Elem()
++	}
++
++	if t == multipartFileHeaderType {
++		return true
++	}
++
++	switch t.Kind() {
++	case reflect.Slice, reflect.Array:
++		et := t.Elem()
++		for et.Kind() == reflect.Ptr {
++			et = et.Elem()
++		}
++		return et == multipartFileHeaderType
++	default:
++		return false
++	}
++}
++
++func filterEmptyMultipartFiles(files []*multipart.FileHeader) []*multipart.FileHeader {
++	if len(files) == 0 {
++		return files
++	}
++
++	n := 0
++	for i := range files {
++		fh := files[i]
++		if fh == nil || fh.Filename == "" {
++			continue
++		}
++		files[n] = fh
++		n++
++	}
++	return files[:n]
++}
++
+ func setByMultipartFormFile(value reflect.Value, field reflect.StructField, files []*multipart.FileHeader) (isSet bool, err error) {
+ 	switch value.Kind() {
+ 	case reflect.Ptr:
+2026-02-12 17:19:37,231 - INFO - Eval script for gin-gonic__gin-3820 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/gin-gonic__gin-3820/eval.sh; copying to container...
+2026-02-12 17:25:04,456 - INFO - Test runtime: 327.17 seconds
+2026-02-12 17:25:04,456 - INFO - Test output for gin-gonic__gin-3820 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/gin-gonic__gin-3820/test_output.txt
+2026-02-12 17:25:04,507 - INFO - Git diff after:
+diff --git a/binding/multipart_form_mapping.go b/binding/multipart_form_mapping.go
+index 4ebe832..b035716 100644
+--- a/binding/multipart_form_mapping.go
++++ b/binding/multipart_form_mapping.go
+@@ -21,10 +21,28 @@ var (
+ 
+ 	// ErrMultiFileHeaderLenInvalid array for []*multipart.FileHeader len invalid
+ 	ErrMultiFileHeaderLenInvalid = errors.New("unsupported len of array for []*multipart.FileHeader")
++
++	multipartFileHeaderType = reflect.TypeOf(multipart.FileHeader{})
+ )
+ 
+ // TrySet tries to set a value by the multipart request with the binding a form file
+ func (r *multipartRequest) TrySet(value reflect.Value, field reflect.StructField, key string, opt setOptions) (bool, error) {
++	// multipart.FileHeader is a special case.
++	//
++	// When browsers send a multipart field for a file input without selecting a file,
++	// the part can be represented with filename="". In this case net/http may expose
++	// it as a regular form value (MultipartForm.Value) rather than MultipartForm.File.
++	//
++	// Treating such an empty value as JSON (the default behavior for struct fields)
++	// results in an error like: "unexpected end of JSON input".
++	if isMultipartFileHeaderValue(value) {
++		files := filterEmptyMultipartFiles(r.MultipartForm.File[key])
++		if len(files) == 0 {
++			return false, nil
++		}
++		return setByMultipartFormFile(value, field, files)
++	}
++
+ 	if files := r.MultipartForm.File[key]; len(files) != 0 {
+ 		return setByMultipartFormFile(value, field, files)
+ 	}
+@@ -32,6 +50,45 @@ func (r *multipartRequest) TrySet(value reflect.Value, field reflect.StructField
+ 	return setByForm(value, field, r.MultipartForm.Value, key, opt)
+ }
+ 
++func isMultipartFileHeaderValue(value reflect.Value) bool {
++	t := value.Type()
++	for t.Kind() == reflect.Ptr {
++		t = t.Elem()
++	}
++
++	if t == multipartFileHeaderType {
++		return true
++	}
++
++	switch t.Kind() {
++	case reflect.Slice, reflect.Array:
++		et := t.Elem()
++		for et.Kind() == reflect.Ptr {
++			et = et.Elem()
++		}
++		return et == multipartFileHeaderType
++	default:
++		return false
++	}
++}
++
++func filterEmptyMultipartFiles(files []*multipart.FileHeader) []*multipart.FileHeader {
++	if len(files) == 0 {
++		return files
++	}
++
++	n := 0
++	for i := range files {
++		fh := files[i]
++		if fh == nil || fh.Filename == "" {
++			continue
++		}
++		files[n] = fh
++		n++
++	}
++	return files[:n]
++}
++
+ func setByMultipartFormFile(value reflect.Value, field reflect.StructField, files []*multipart.FileHeader) (isSet bool, err error) {
+ 	switch value.Kind() {
+ 	case reflect.Ptr:
+2026-02-12 17:25:04,507 - INFO - Grading answer for gin-gonic__gin-3820...
+2026-02-12 17:25:04,508 - INFO - report: {'gin-gonic__gin-3820': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': [], 'failure': ['TestMappingBaseTypes']}, 'PASS_TO_PASS': {'success': ['TestMappingDefault', 'TestMappingSkipField', 'TestMappingIgnoreField', 'TestMappingUnexportedField', 'TestMappingPrivateField', 'TestMappingUnknownFieldType', 'TestMappingURI', 'TestMappingForm', 'TestMappingTime', 'TestMappingTimeDuration', 'TestMappingSlice', 'TestMappingArray', 'TestMappingStructField', 'TestMappingPtrField', 'TestMappingMapField', 'TestMappingIgnoredCircularRef'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for gin-gonic__gin-3820: resolved: False
+2026-02-12 17:25:04,508 - INFO - Attempting to stop container sweb.eval.gin-gonic__gin-3820.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:25:22,903 - INFO - Attempting to remove container sweb.eval.gin-gonic__gin-3820.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:25:23,995 - INFO - Container sweb.eval.gin-gonic__gin-3820.mini-v2-final-gpt-5-2-high removed.

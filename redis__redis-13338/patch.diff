@@ -1,0 +1,120 @@
+diff --git a/src/t_stream.c b/src/t_stream.c
+index 478d75c5c..3a13ca292 100644
+--- a/src/t_stream.c
++++ b/src/t_stream.c
+@@ -1400,16 +1400,17 @@ int streamIDEqZero(streamID *id) {
+ int streamRangeHasTombstones(stream *s, streamID *start, streamID *end) {
+     streamID start_id, end_id;
+ 
+-    if (!s->length || streamIDEqZero(&s->max_deleted_entry_id)) {
+-        /* The stream is empty or has no tombstones. */
+-        return 0;
+-    }
+-
+-    if (streamCompareID(&s->first_id,&s->max_deleted_entry_id) > 0) {
+-        /* The latest tombstone is before the first entry. */
++    if (streamIDEqZero(&s->max_deleted_entry_id)) {
++        /* The stream has no tombstones. */
+         return 0;
+     }
+ 
++    /* For consumer group lag tracking purposes we're interested in tombstones
++     * that are *ahead* of the group's last-delivered-id. I.e. if the group's
++     * last-delivered-id was deleted, this doesn't create a gap *after* it.
++     *
++     * So the checked range is (start, end] (start is exclusive, end inclusive).
++     */
+     if (start) {
+         start_id = *start;
+     } else {
+@@ -1424,14 +1425,14 @@ int streamRangeHasTombstones(stream *s, streamID *start, streamID *end) {
+         end_id.seq = UINT64_MAX;
+     }
+ 
+-    if (streamCompareID(&start_id,&s->max_deleted_entry_id) <= 0 &&
++    if (streamCompareID(&start_id,&s->max_deleted_entry_id) < 0 &&
+         streamCompareID(&s->max_deleted_entry_id,&end_id) <= 0)
+     {
+-        /* start_id <= max_deleted_entry_id <= end_id: The range does include a tombstone. */
++        /* start_id < max_deleted_entry_id <= end_id: The range includes a tombstone. */
+         return 1;
+     }
+ 
+-    /* The range doesn't includes a tombstone. */
++    /* The range doesn't include a tombstone. */
+     return 0;
+ }
+ 
+@@ -1496,10 +1497,11 @@ long long streamEstimateDistanceFromFirstEverEntry(stream *s, streamID *id) {
+         return 0;
+     }
+ 
+-    /* In the empty stream, if the ID is smaller or equal to the last ID,
+-     * it can set to the current added_entries value. */
+-    if (!s->length && streamCompareID(id,&s->last_id) < 1) {
+-        return s->entries_added;
++    /* In an empty stream (all entries were deleted/trimmed), we only know the
++     * counter for IDs up to the last generated ID. */
++    if (!s->length) {
++        if (streamCompareID(id,&s->last_id) <= 0) return s->entries_added;
++        return SCG_INVALID_ENTRIES_READ;
+     }
+ 
+     int cmp_last = streamCompareID(id,&s->last_id);
+@@ -1511,21 +1513,28 @@ long long streamEstimateDistanceFromFirstEverEntry(stream *s, streamID *id) {
+         return SCG_INVALID_ENTRIES_READ;
+     }
+ 
++    /* If the stream contains tombstones we can't reliably estimate the
++     * distance for arbitrary IDs (even if the current first entry is after the
++     * latest tombstone, there may have been deletions between the provided ID
++     * and the current first entry).
++     *
++     * The only safe non-empty-stream case handled above is when the provided
++     * ID equals the stream's last generated ID. */
++    if (!streamIDEqZero(&s->max_deleted_entry_id)) {
++        return SCG_INVALID_ENTRIES_READ;
++    }
++
+     int cmp_id_first = streamCompareID(id,&s->first_id);
+-    int cmp_xdel_first = streamCompareID(&s->max_deleted_entry_id,&s->first_id);
+-    if (streamIDEqZero(&s->max_deleted_entry_id) || cmp_xdel_first < 0) {
+-        /* There's definitely no fragmentation ahead. */
+-        if (cmp_id_first < 0) {
+-            /* Return the estimated counter. */
+-            return s->entries_added - s->length;
+-        } else if (cmp_id_first == 0) {
+-            /* Return the exact counter of the first entry in the stream. */
+-            return s->entries_added - s->length + 1;
+-        }
++    if (cmp_id_first < 0) {
++        /* Return the estimated counter. */
++        return s->entries_added - s->length;
++    } else if (cmp_id_first == 0) {
++        /* Return the exact counter of the first entry in the stream. */
++        return s->entries_added - s->length + 1;
+     }
+ 
+-    /* The ID is either before an XDEL that fragments the stream or an arbitrary
+-     * ID. Either case, so we can't make a prediction. */
++    /* The ID is an arbitrary ID (somewhere between the current first and last
++     * IDs), so we can't make a prediction. */
+     return SCG_INVALID_ENTRIES_READ;
+ }
+ 
+@@ -1684,8 +1693,13 @@ size_t streamReplyWithRange(client *c, stream *s, streamID *start, streamID *end
+     while(streamIteratorGetID(&si,&id,&numfields)) {
+         /* Update the group last_id if needed. */
+         if (group && streamCompareID(&id,&group->last_id) > 0) {
+-            if (group->entries_read != SCG_INVALID_ENTRIES_READ && !streamRangeHasTombstones(s,&id,NULL)) {
+-                /* A valid counter and no future tombstones mean we can 
++            if (s->entries_added && streamCompareID(&id,&s->last_id) == 0) {
++                /* Once the group delivers the stream's last generated ID, we
++                 * can restore its correct logical read counter even if it was
++                 * previously invalidated by deletions/trimming. */
++                group->entries_read = s->entries_added;
++            } else if (group->entries_read != SCG_INVALID_ENTRIES_READ && !streamRangeHasTombstones(s,&group->last_id,NULL)) {
++                /* A valid counter and no future tombstones mean we can
+                  * increment the read counter to keep tracking the group's
+                  * progress. */
+                 group->entries_read++;

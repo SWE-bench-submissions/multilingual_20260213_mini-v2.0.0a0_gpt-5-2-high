@@ -1,0 +1,245 @@
+diff --git a/src/uu/env/src/env.rs b/src/uu/env/src/env.rs
+index 6fad45e5e..2ccbd7994 100644
+--- a/src/uu/env/src/env.rs
++++ b/src/uu/env/src/env.rs
+@@ -32,6 +32,9 @@ use std::process::{self};
+ use uucore::display::Quotable;
+ use uucore::error::{ExitCode, UError, UResult, USimpleError, UUsageError};
+ use uucore::line_ending::LineEnding;
++use uucore::signals::signal_by_name_or_value;
++#[cfg(unix)]
++use uucore::signals::{signal_name_by_value, ALL_SIGNALS};
+ use uucore::{format_usage, help_about, help_section, help_usage, show_warning};
+ 
+ const ABOUT: &str = help_about!("env.md");
+@@ -46,11 +49,19 @@ struct Options<'a> {
+     running_directory: Option<&'a OsStr>,
+     files: Vec<&'a OsStr>,
+     unsets: Vec<&'a OsStr>,
++    ignore_signal_all: bool,
++    ignore_signals: Vec<usize>,
+     sets: Vec<(Cow<'a, OsStr>, Cow<'a, OsStr>)>,
+     program: Vec<&'a OsStr>,
+     argv0: Option<&'a OsStr>,
+ }
+ 
++#[derive(Default)]
++struct IgnoreSignalHandling {
++    all: bool,
++    signals: Vec<usize>,
++}
++
+ // print name=value env pairs on screen
+ // if null is true, separate pairs with a \0, \n otherwise
+ fn print_env(line_ending: LineEnding) {
+@@ -170,6 +181,20 @@ pub fn uu_app() -> Command {
+                 .value_parser(ValueParser::os_string())
+                 .help("remove variable from the environment"),
+         )
++        .arg(
++            Arg::new("ignore-signal")
++                .long("ignore-signal")
++                .value_name("SIG")
++                // In GNU coreutils this is an optional argument that must be passed using `=`.
++                // For example: `--ignore-signal=INT`.
++                .require_equals(true)
++                .num_args(0..=1)
++                // Encode `--ignore-signal` (with no argument) as an "ALL" marker.
++                .default_missing_value("ALL")
++                .action(ArgAction::Append)
++                .value_parser(ValueParser::os_string())
++                .help("set handling of SIG signal(s) to do nothing"),
++        )
+         .arg(
+             Arg::new("debug")
+                 .short('v')
+@@ -224,6 +249,108 @@ pub fn parse_args_from_str(text: &NativeIntStr) -> UResult<Vec<NativeIntString>>
+     })
+ }
+ 
++fn parse_ignore_signal_handling(matches: &clap::ArgMatches) -> UResult<IgnoreSignalHandling> {
++    let mut ignore = IgnoreSignalHandling::default();
++
++    let Some(values) = matches.get_many::<OsString>("ignore-signal") else {
++        return Ok(ignore);
++    };
++
++    for v in values {
++        let v = v.to_string_lossy();
++        for token in v.split(',') {
++            let token = token.trim();
++            if token.is_empty() {
++                continue;
++            }
++            if token.eq_ignore_ascii_case("ALL") {
++                ignore.all = true;
++                continue;
++            }
++
++            let token_upcase = token.to_uppercase();
++            let Some(signal_num) = signal_by_name_or_value(&token_upcase) else {
++                return Err(USimpleError::new(
++                    125,
++                    format!("unknown signal name {}", token.quote()),
++                ));
++            };
++            if signal_num == 0 {
++                return Err(USimpleError::new(
++                    125,
++                    format!("cannot ignore signal {}", token.quote()),
++                ));
++            }
++            ignore.signals.push(signal_num);
++        }
++    }
++
++    ignore.signals.sort_unstable();
++    ignore.signals.dedup();
++    Ok(ignore)
++}
++
++#[cfg(unix)]
++fn resolve_ignored_signals(opts: &Options<'_>) -> UResult<Vec<Signal>> {
++    let signal_nums: Vec<usize> = if opts.ignore_signal_all {
++        // Skip the pseudo "EXIT" signal at 0.
++        (1..ALL_SIGNALS.len()).collect()
++    } else {
++        opts.ignore_signals.clone()
++    };
++
++    let mut signals = Vec::new();
++    for signal_num in signal_nums {
++        let signal = Signal::try_from(signal_num as i32).map_err(|e| {
++            USimpleError::new(
++                125,
++                format!(
++                    "cannot use signal {}: {}",
++                    signal_name_by_value(signal_num)
++                        .map(|name| format!("SIG{name}"))
++                        .unwrap_or_else(|| signal_num.to_string()),
++                    io::Error::from_raw_os_error(e as i32),
++                ),
++            )
++        })?;
++
++        if matches!(signal, Signal::SIGKILL | Signal::SIGSTOP) {
++            if opts.ignore_signal_all {
++                // These signals cannot be caught or ignored.
++                continue;
++            }
++            return Err(USimpleError::new(125, format!("cannot ignore signal {signal}")));
++        }
++
++        signals.push(signal);
++    }
++
++    signals.sort_unstable_by_key(|s| *s as i32);
++    signals.dedup_by_key(|s| *s as i32);
++    Ok(signals)
++}
++
++#[cfg(unix)]
++fn apply_ignore_signals_for_self(signals: &[Signal], has_command: bool) {
++    for &signal in signals {
++        // If we have a command, we need to be able to collect its exit status.
++        // Ignoring SIGCHLD can cause `wait()` to fail on some platforms.
++        if has_command && signal == Signal::SIGCHLD {
++            continue;
++        }
++
++        // SAFETY: installing a signal handler is unsafe in general. Here we only install the
++        // standard "ignore" handler (SIG_IGN).
++        let _ = unsafe {
++            sigaction(
++                signal,
++                &SigAction::new(SigHandler::SigIgn, SaFlags::empty(), SigSet::empty()),
++            )
++        };
++    }
++}
++
++
+ fn debug_print_args(args: &[OsString]) {
+     eprintln!("input args:");
+     for (i, arg) in args.iter().enumerate() {
+@@ -353,6 +480,23 @@ impl EnvAppData {
+ 
+         let mut opts = make_options(&matches)?;
+ 
++        // Apply --ignore-signal as early as possible, to mirror the behavior of the GNU
++        // implementation (which `exec`s the target command after setting signal dispositions).
++        #[cfg(unix)]
++        {
++            let signals = resolve_ignored_signals(&opts)?;
++            apply_ignore_signals_for_self(&signals, !opts.program.is_empty());
++        }
++        #[cfg(not(unix))]
++        {
++            if opts.ignore_signal_all || !opts.ignore_signals.is_empty() {
++                return Err(USimpleError::new(
++                    2,
++                    "--ignore-signal is currently not supported on this platform",
++                ));
++            }
++        }
++
+         apply_change_directory(&opts)?;
+ 
+         // NOTE: we manually set and unset the env vars below rather than using Command::env() to more
+@@ -398,6 +542,39 @@ impl EnvAppData {
+         let mut cmd = process::Command::new(&*prog);
+         cmd.args(args);
+ 
++        #[cfg(unix)]
++        {
++            let ignore_signals = resolve_ignored_signals(opts)?;
++            if !ignore_signals.is_empty() {
++                // Ensure the target command ignores the requested signals (including SIGCHLD,
++                // which we intentionally keep enabled in the parent process so we can wait on the
++                // child).
++                //
++                // SAFETY: `pre_exec` is unsafe because it runs in the child process after `fork`
++                // and before `exec`. We only perform signal syscalls here.
++                let ignore_signals = ignore_signals.clone();
++                unsafe {
++                    cmd.pre_exec(move || {
++                        for &signal in &ignore_signals {
++                            // SAFETY: installing a signal handler is unsafe in general. Here we
++                            // only install the standard "ignore" handler (SIG_IGN).
++                            let _ = unsafe {
++                                sigaction(
++                                    signal,
++                                    &SigAction::new(
++                                        SigHandler::SigIgn,
++                                        SaFlags::empty(),
++                                        SigSet::empty(),
++                                    ),
++                                )
++                            };
++                        }
++                        Ok(())
++                    });
++                }
++            }
++        }
++
+         if let Some(_argv0) = opts.argv0 {
+             #[cfg(unix)]
+             {
+@@ -491,6 +668,7 @@ fn make_options(matches: &clap::ArgMatches) -> UResult<Options<'_>> {
+         Some(v) => v.map(|s| s.as_os_str()).collect(),
+         None => Vec::with_capacity(0),
+     };
++    let ignore_signal = parse_ignore_signal_handling(matches)?;
+     let argv0 = matches.get_one::<OsString>("argv0").map(|s| s.as_os_str());
+ 
+     let mut opts = Options {
+@@ -499,6 +677,8 @@ fn make_options(matches: &clap::ArgMatches) -> UResult<Options<'_>> {
+         running_directory,
+         files,
+         unsets,
++        ignore_signal_all: ignore_signal.all,
++        ignore_signals: ignore_signal.signals,
+         sets: vec![],
+         program: vec![],
+         argv0,

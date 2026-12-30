@@ -1,0 +1,79 @@
+diff --git a/match/lib/match/storage/s3_storage.rb b/match/lib/match/storage/s3_storage.rb
+index 3ef0c68ea..183c5139b 100644
+--- a/match/lib/match/storage/s3_storage.rb
++++ b/match/lib/match/storage/s3_storage.rb
+@@ -1,6 +1,7 @@
+ require 'fastlane_core/command_executor'
+ require 'fastlane_core/configuration/configuration'
+ require 'fastlane/helper/s3_client_helper'
++require 'pathname'
+ 
+ require_relative '../options'
+ require_relative '../module'
+@@ -102,10 +103,29 @@ module Match
+         self.working_directory = Dir.mktmpdir
+ 
+         s3_client.find_bucket!(s3_bucket).objects(prefix: s3_object_prefix).each do |object|
++          # S3 doesn't have real folders, however some clients (including the AWS Console)
++          # create "folder marker" objects ending with "/".
++          # Those cannot be downloaded as a file and would crash with
++          # "Is a directory @ rb_sysopen".
++          next if object.key.to_s.end_with?("/")
++
+           file_path = strip_s3_object_prefix(object.key) # :s3_object_prefix:team_id/path/to/file
+ 
+-          # strip s3_prefix from file_path
+-          download_path = File.join(self.working_directory, file_path)
++          # If the key equals the prefix (or a folder marker), `file_path` can become empty
++          # which would make File.join append a trailing slash, resulting in a directory path.
++          next if file_path.to_s.empty?
++
++          # Prevent absolute paths (leading "/") and path traversal ("../") from being
++          # written outside the working directory.
++          clean_relative_path = Pathname.new(file_path).cleanpath.to_s.sub(%r{^/+}, '')
++          next if clean_relative_path.empty? || clean_relative_path == "." || clean_relative_path.start_with?("../")
++
++          base = File.expand_path(self.working_directory)
++          download_path = File.expand_path(clean_relative_path, base)
++          unless download_path.start_with?(base + File::SEPARATOR)
++            UI.verbose("Skipping unexpected S3 object '#{object.key}' that resolves outside the working directory")
++            next
++          end
+ 
+           FileUtils.mkdir_p(File.expand_path("..", download_path))
+           UI.verbose("Downloading file from S3 '#{file_path}' on bucket #{self.s3_bucket}")
+@@ -168,18 +188,30 @@ module Match
+       private
+ 
+       def s3_object_path(file_name)
+-        sanitized = sanitize_file_name(file_name)
++        sanitized = sanitize_file_name(file_name).sub(%r{^/+}, '')
+         return sanitized if sanitized.start_with?(s3_object_prefix)
+ 
+-        s3_object_prefix + sanitized
++        prefix = s3_object_prefix.to_s
++        return sanitized if prefix.empty?
++
++        separator = prefix.end_with?("/") ? "" : "/"
++        prefix + separator + sanitized
+       end
+ 
+       def strip_s3_object_prefix(object_path)
+-        object_path.gsub(/^#{s3_object_prefix}/, "")
++        object_path = object_path.to_s
++
++        prefix = s3_object_prefix.to_s
++        return object_path if prefix.empty?
++
++        # Support both "prefix" and "prefix/" as object prefixes. Users frequently pass
++        # values without a trailing slash while their bucket contains keys under "prefix/".
++        stripped = object_path.gsub(/^#{Regexp.escape(prefix)}/, "")
++        return stripped.sub(%r{^/+}, '')
+       end
+ 
+       def sanitize_file_name(file_name)
+-        file_name.gsub(self.working_directory + "/", "")
++        file_name.to_s.gsub(self.working_directory + "/", "")
+       end
+ 
+       def currently_used_team_id

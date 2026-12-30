@@ -1,0 +1,55 @@
+2026-02-12 17:44:36,627 - INFO - Creating container for redis__redis-11510...
+2026-02-12 17:44:39,749 - INFO - Container for redis__redis-11510 created: f66b5e40d0434b3d63c787cc98453024499bb00b1c65b80d04475cf979bce82b
+2026-02-12 17:44:41,656 - INFO - Container for redis__redis-11510 started: f66b5e40d0434b3d63c787cc98453024499bb00b1c65b80d04475cf979bce82b
+2026-02-12 17:44:41,656 - INFO - Intermediate patch for redis__redis-11510 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/redis__redis-11510/patch.diff, now applying to container...
+2026-02-12 17:44:42,860 - INFO - >>>>> Applied Patch:
+Checking patch src/functions.c...
+Applied patch src/functions.c cleanly.
+
+2026-02-12 17:44:43,349 - INFO - Git diff before:
+diff --git a/src/functions.c b/src/functions.c
+index f51aa62d0..a38fc25b4 100644
+--- a/src/functions.c
++++ b/src/functions.c
+@@ -616,6 +616,13 @@ uint64_t fcallGetCommandFlags(client *c, uint64_t cmd_flags) {
+ }
+ 
+ static void fcallCommandGeneric(client *c, int ro) {
++    /* Explicitly feed MONITOR here so that the function call itself appears
++     * before any commands executed by the function. FCALL/FCALL_RO are marked
++     * with CMD_SKIP_MONITOR to avoid the automatic feed at the end of call(). */
++    robj **argv = c->original_argv ? c->original_argv : c->argv;
++    int argc = c->original_argv ? c->original_argc : c->argc;
++    replicationFeedMonitors(c,server.monitors,c->db->id,argv,argc);
++
+     robj *function_name = c->argv[1];
+     functionInfo *fi = dictFetchValue(curr_functions_lib_ctx->functions, function_name->ptr);
+     if (!fi) {
+2026-02-12 17:44:43,349 - INFO - Eval script for redis__redis-11510 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/redis__redis-11510/eval.sh; copying to container...
+2026-02-12 17:46:51,495 - INFO - Test runtime: 128.09 seconds
+2026-02-12 17:46:51,496 - INFO - Test output for redis__redis-11510 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/redis__redis-11510/test_output.txt
+2026-02-12 17:46:51,566 - INFO - Git diff after:
+diff --git a/src/functions.c b/src/functions.c
+index f51aa62d0..a38fc25b4 100644
+--- a/src/functions.c
++++ b/src/functions.c
+@@ -616,6 +616,13 @@ uint64_t fcallGetCommandFlags(client *c, uint64_t cmd_flags) {
+ }
+ 
+ static void fcallCommandGeneric(client *c, int ro) {
++    /* Explicitly feed MONITOR here so that the function call itself appears
++     * before any commands executed by the function. FCALL/FCALL_RO are marked
++     * with CMD_SKIP_MONITOR to avoid the automatic feed at the end of call(). */
++    robj **argv = c->original_argv ? c->original_argv : c->argv;
++    int argc = c->original_argv ? c->original_argc : c->argc;
++    replicationFeedMonitors(c,server.monitors,c->db->id,argv,argc);
++
+     robj *function_name = c->argv[1];
+     functionInfo *fi = dictFetchValue(curr_functions_lib_ctx->functions, function_name->ptr);
+     if (!fi) {
+2026-02-12 17:46:51,566 - INFO - Grading answer for redis__redis-11510...
+2026-02-12 17:46:51,567 - INFO - report: {'redis__redis-11510': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['MONITOR can log commands issued by functions'], 'failure': []}, 'PASS_TO_PASS': {'success': ['MONITOR can log executed commands', 'MONITOR can log commands issued by the scripting engine', 'MONITOR supports redacting command arguments', 'MONITOR correctly handles multi-exec cases'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for redis__redis-11510: resolved: True
+2026-02-12 17:46:51,567 - INFO - Attempting to stop container sweb.eval.redis__redis-11510.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:47:07,962 - INFO - Attempting to remove container sweb.eval.redis__redis-11510.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:47:08,361 - INFO - Container sweb.eval.redis__redis-11510.mini-v2-final-gpt-5-2-high removed.

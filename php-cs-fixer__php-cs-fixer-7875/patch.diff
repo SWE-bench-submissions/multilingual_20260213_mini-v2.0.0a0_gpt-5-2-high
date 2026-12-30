@@ -1,0 +1,64 @@
+diff --git a/src/Fixer/Whitespace/StatementIndentationFixer.php b/src/Fixer/Whitespace/StatementIndentationFixer.php
+index 783ec5063..18af72461 100644
+--- a/src/Fixer/Whitespace/StatementIndentationFixer.php
++++ b/src/Fixer/Whitespace/StatementIndentationFixer.php
+@@ -577,6 +577,8 @@ private function findStatementEndIndex(Tokens $tokens, int $index, int $parentSc
+     {
+         $endIndex = null;
+ 
++        $statementIsConstDeclaration = $this->isConstDeclarationStatement($tokens, $index);
++
+         $ifLevel = 0;
+         $doWhileLevel = 0;
+         for ($searchEndIndex = $index; $searchEndIndex <= $parentScopeEndIndex; ++$searchEndIndex) {
+@@ -614,6 +616,12 @@ private function findStatementEndIndex(Tokens $tokens, int $index, int $parentSc
+                 continue;
+             }
+ 
++            // `const` declarations can contain multiple constants separated by commas;
++            // they form a single statement terminated by a semicolon.
++            if ($searchEndToken->equals(',') && $statementIsConstDeclaration) {
++                continue;
++            }
++
+             $controlStructureContinuationIndex = $tokens->getNextMeaningfulToken($searchEndIndex);
+ 
+             if (
+@@ -652,6 +660,37 @@ private function findStatementEndIndex(Tokens $tokens, int $index, int $parentSc
+         return $endIndex ?? $tokens->getPrevMeaningfulToken($parentScopeEndIndex);
+     }
+ 
++    private function isConstDeclarationStatement(Tokens $tokens, int $index): bool
++    {
++        $modifierTokens = [
++            T_PUBLIC,
++            T_PROTECTED,
++            T_PRIVATE,
++            T_FINAL,
++            T_ABSTRACT,
++            T_STATIC,
++        ];
++
++        $currentIndex = $index;
++
++        while (true) {
++            if ($tokens[$currentIndex]->isGivenKind(T_CONST)) {
++                return true;
++            }
++
++            if (!$tokens[$currentIndex]->isGivenKind($modifierTokens)) {
++                return false;
++            }
++
++            $nextIndex = $tokens->getNextMeaningfulToken($currentIndex);
++            if (null === $nextIndex) {
++                return false;
++            }
++
++            $currentIndex = $nextIndex;
++        }
++    }
++
+     /**
+      * @return array{int, bool}
+      */

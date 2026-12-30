@@ -1,0 +1,183 @@
+diff --git a/hooks/src/index.js b/hooks/src/index.js
+index a28c1add..347c2cc9 100644
+--- a/hooks/src/index.js
++++ b/hooks/src/index.js
+@@ -34,9 +34,34 @@ options._render = vnode => {
+ 
+ 	const hooks = currentComponent.__hooks;
+ 	if (hooks) {
+-		hooks._pendingEffects.forEach(invokeCleanup);
+-		hooks._pendingEffects.forEach(invokeEffect);
++		const pending = hooks._pendingEffects;
+ 		hooks._pendingEffects = [];
++
++		let caughtError = false;
++		for (let i = 0; i < pending.length; i++) {
++			const hook = pending[i];
++			try {
++				invokeCleanup(hook);
++			} catch (e) {
++				caughtError = true;
++				handleHookError(e, vnode);
++			}
++		}
++
++		if (!caughtError) {
++			for (let i = 0; i < pending.length; i++) {
++				const hook = pending[i];
++				try {
++					invokeEffect(hook);
++				} catch (e) {
++					// If an effect throws, we still want to run remaining cleanups during unmount.
++					// Skipping the remaining effects matches React's behavior.
++					caughtError = true;
++					handleHookError(e, vnode);
++					break;
++				}
++			}
++		}
+ 	}
+ };
+ 
+@@ -74,11 +99,22 @@ options.unmount = vnode => {
+ 
+ 	const c = vnode._component;
+ 	if (c && c.__hooks) {
+-		try {
+-			c.__hooks._list.forEach(invokeCleanup);
+-		} catch (e) {
+-			options._catchError(e, c._vnode);
++		const oldComponent = currentComponent;
++		currentComponent = c;
++
++		const list = c.__hooks._list;
++		for (let i = 0; i < list.length; i++) {
++			const hook = list[i];
++			if (hook) {
++				try {
++					invokeCleanup(hook);
++				} catch (e) {
++					handleHookError(e, vnode);
++				}
++			}
+ 		}
++
++		currentComponent = oldComponent;
+ 	}
+ };
+ 
+@@ -286,13 +322,35 @@ export function useErrorBoundary(cb) {
+ function flushAfterPaintEffects() {
+ 	afterPaintEffects.forEach(component => {
+ 		if (component._parentDom) {
+-			try {
+-				component.__hooks._pendingEffects.forEach(invokeCleanup);
+-				component.__hooks._pendingEffects.forEach(invokeEffect);
+-				component.__hooks._pendingEffects = [];
+-			} catch (e) {
+-				component.__hooks._pendingEffects = [];
+-				options._catchError(e, component._vnode);
++			const vnode = component._vnode;
++			const hooks = component.__hooks;
++			if (!hooks) return;
++
++			const pending = hooks._pendingEffects;
++			hooks._pendingEffects = [];
++
++			let caughtError = false;
++			for (let i = 0; i < pending.length; i++) {
++				const hook = pending[i];
++				try {
++					invokeCleanup(hook);
++				} catch (e) {
++					caughtError = true;
++					handleHookError(e, vnode);
++				}
++			}
++
++			if (!caughtError) {
++				for (let i = 0; i < pending.length; i++) {
++					const hook = pending[i];
++					try {
++						invokeEffect(hook);
++					} catch (e) {
++						caughtError = true;
++						handleHookError(e, vnode);
++						break;
++					}
++				}
+ 			}
+ 		}
+ 	});
+@@ -339,6 +397,43 @@ function afterPaint(newQueueLength) {
+ 	}
+ }
+ 
++/**
++ * When an error is thrown from an effect/cleanup we want to report it to the
++ * nearest error boundary, but we must not let it interrupt unmounting.
++ *
++ * In particular, when a component is unmounted as part of an error boundary
++ * recovery, that error boundary has `_processingException` set and will be
++ * skipped by `options._catchError`, causing it to rethrow. React still
++ * completes the unmount in this case.
++ *
++ * @param {any} error
++ * @param {import('preact').VNode} vnode
++ */
++function handleHookError(error, vnode) {
++	try {
++		options._catchError(error, vnode);
++	} catch (e) {
++		// If we're currently unmounting as part of error boundary recovery then
++		// `_catchError` may rethrow because the boundary is in a protected state.
++		// Swallow the error to ensure DOM cleanup can complete.
++		if (!isWithinProcessingException(vnode)) throw e;
++	}
++}
++
++/**
++ * @param {import('preact').VNode} vnode
++ */
++function isWithinProcessingException(vnode) {
++	/** @type {import('./internal').Component} */
++	let component;
++	for (; (vnode = vnode._parent); ) {
++		if ((component = vnode._component) && component._processingException) {
++			return true;
++		}
++	}
++	return false;
++}
++
+ /**
+  * @param {import('./internal').EffectHookState} hook
+  */
+@@ -346,8 +441,11 @@ function invokeCleanup(hook) {
+ 	// A hook cleanup can introduce a call to render which creates a new root, this will call options.vnode
+ 	// and move the currentComponent away.
+ 	const comp = currentComponent;
+-	if (typeof hook._cleanup == 'function') hook._cleanup();
+-	currentComponent = comp;
++	try {
++		if (typeof hook._cleanup == 'function') hook._cleanup();
++	} finally {
++		currentComponent = comp;
++	}
+ }
+ 
+ /**
+@@ -358,8 +456,11 @@ function invokeEffect(hook) {
+ 	// A hook call can introduce a call to render which creates a new root, this will call options.vnode
+ 	// and move the currentComponent away.
+ 	const comp = currentComponent;
+-	hook._cleanup = hook._value();
+-	currentComponent = comp;
++	try {
++		hook._cleanup = hook._value();
++	} finally {
++		currentComponent = comp;
++	}
+ }
+ 
+ /**

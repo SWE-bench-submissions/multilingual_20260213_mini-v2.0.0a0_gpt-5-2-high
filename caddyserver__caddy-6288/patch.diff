@@ -1,0 +1,42 @@
+diff --git a/caddyconfig/caddyfile/lexer.go b/caddyconfig/caddyfile/lexer.go
+index 4db63749..8650059a 100644
+--- a/caddyconfig/caddyfile/lexer.go
++++ b/caddyconfig/caddyfile/lexer.go
+@@ -344,6 +344,20 @@ func (t Token) Quoted() bool {
+ 	return t.wasQuoted > 0
+ }
+ 
++// WithText returns a copy of t but with its Text field set to text.
++//
++// This is useful when constructing synthetic tokens based on an existing token,
++// such as when we need to preserve an import chain or snippet context.
++//
++// The returned token is treated as unquoted (wasQuoted reset) and is not
++// associated with a heredoc marker.
++func (t Token) WithText(text string) Token {
++	t.Text = text
++	t.wasQuoted = 0
++	t.heredocMarker = ""
++	return t
++}
++
+ // NumLineBreaks counts how many line breaks are in the token text.
+ func (t Token) NumLineBreaks() int {
+ 	lineBreaks := strings.Count(t.Text, "\n")
+diff --git a/caddyconfig/httpcaddyfile/httptype.go b/caddyconfig/httpcaddyfile/httptype.go
+index 0d831403..278049ed 100644
+--- a/caddyconfig/httpcaddyfile/httptype.go
++++ b/caddyconfig/httpcaddyfile/httptype.go
+@@ -1431,9 +1431,10 @@ func parseMatcherDefinitions(d *caddyfile.Dispenser, matchers map[string]caddy.M
+ 		if d.Token().Quoted() {
+ 			// since it was missing the matcher name, we insert a token
+ 			// in front of the expression token itself
++			exprTok := d.Token()
+ 			err := makeMatcher("expression", []caddyfile.Token{
+-				{Text: "expression", File: d.File(), Line: d.Line()},
+-				d.Token(),
++				exprTok.WithText("expression"),
++				exprTok,
+ 			})
+ 			if err != nil {
+ 				return err

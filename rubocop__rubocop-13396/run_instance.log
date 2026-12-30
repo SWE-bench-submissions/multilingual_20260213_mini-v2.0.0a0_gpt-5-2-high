@@ -1,0 +1,139 @@
+2026-02-12 17:46:11,074 - INFO - Creating container for rubocop__rubocop-13396...
+2026-02-12 17:46:15,205 - INFO - Container for rubocop__rubocop-13396 created: 100f0fd7f76b2ab103e6f530acb3e431789ca027cc6e69a083ebcf75bd0874cf
+2026-02-12 17:46:15,466 - INFO - Container for rubocop__rubocop-13396 started: 100f0fd7f76b2ab103e6f530acb3e431789ca027cc6e69a083ebcf75bd0874cf
+2026-02-12 17:46:15,466 - INFO - Intermediate patch for rubocop__rubocop-13396 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/rubocop__rubocop-13396/patch.diff, now applying to container...
+2026-02-12 17:46:15,577 - INFO - >>>>> Applied Patch:
+Checking patch lib/rubocop/cop/style/redundant_parentheses.rb...
+Applied patch lib/rubocop/cop/style/redundant_parentheses.rb cleanly.
+
+2026-02-12 17:46:15,771 - INFO - Git diff before:
+diff --git a/lib/rubocop/cop/style/redundant_parentheses.rb b/lib/rubocop/cop/style/redundant_parentheses.rb
+index ccf0a8030..c8a909c78 100644
+--- a/lib/rubocop/cop/style/redundant_parentheses.rb
++++ b/lib/rubocop/cop/style/redundant_parentheses.rb
+@@ -47,6 +47,7 @@ module RuboCop
+             first_arg_begins_with_hash_literal?(node) ||
+             rescue?(node) ||
+             allowed_pin_operator?(node) ||
++            parentheses_required_for_block_binding?(node) ||
+             allowed_expression?(node)
+         end
+ 
+@@ -111,6 +112,47 @@ module RuboCop
+           parent.return_type? || parent.next_type? || parent.break_type?
+         end
+ 
++        def parentheses_required_for_block_binding?(begin_node)
++          return false unless outer_unparenthesized_call_with_arguments_containing?(begin_node)
++
++          begin_node.each_descendant(:block, :numblock).any? do |block_node|
++            next false if block_node.braces?
++            next false if block_node.send_node.lambda_literal?
++
++            !protected_from_outer_block_binding?(block_node, begin_node)
++          end
++        end
++
++        def outer_unparenthesized_call_with_arguments_containing?(node)
++          node.each_ancestor(:send, :csend).any? do |ancestor|
++            next false if ancestor.parenthesized?
++            next false unless ancestor.arguments?
++
++            ancestor.arguments.any? { |arg| range_covers?(arg.source_range, node.source_range) }
++          end
++        end
++
++        def protected_from_outer_block_binding?(block_node, begin_node)
++          block_node.ancestors.each do |ancestor|
++            break if ancestor == begin_node
++
++            # Parentheses on an inner call, an array literal, or an explicit hash literal provide
++            # a boundary that prevents a `do...end` block from binding to an outer method call.
++            if (ancestor.send_type? || ancestor.csend_type?) && ancestor.parenthesized? && ancestor.arguments?
++              return true if ancestor.arguments.any? { |arg| range_covers?(arg.source_range, block_node.source_range) }
++            end
++
++            return true if ancestor.array_type? && ancestor.loc.begin&.source == '['
++            return true if ancestor.hash_type? && ancestor.braces?
++          end
++
++          false
++        end
++
++        def range_covers?(outer_range, inner_range)
++          outer_range.begin_pos <= inner_range.begin_pos && outer_range.end_pos >= inner_range.end_pos
++        end
++
+         def empty_parentheses?(node)
+           # Don't flag `()`
+           node.children.empty?
+2026-02-12 17:46:15,771 - INFO - Eval script for rubocop__rubocop-13396 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/rubocop__rubocop-13396/eval.sh; copying to container...
+2026-02-12 17:46:18,756 - INFO - Test runtime: 2.95 seconds
+2026-02-12 17:46:18,757 - INFO - Test output for rubocop__rubocop-13396 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/rubocop__rubocop-13396/test_output.txt
+2026-02-12 17:46:18,808 - INFO - Git diff after:
+diff --git a/lib/rubocop/cop/style/redundant_parentheses.rb b/lib/rubocop/cop/style/redundant_parentheses.rb
+index ccf0a8030..c8a909c78 100644
+--- a/lib/rubocop/cop/style/redundant_parentheses.rb
++++ b/lib/rubocop/cop/style/redundant_parentheses.rb
+@@ -47,6 +47,7 @@ module RuboCop
+             first_arg_begins_with_hash_literal?(node) ||
+             rescue?(node) ||
+             allowed_pin_operator?(node) ||
++            parentheses_required_for_block_binding?(node) ||
+             allowed_expression?(node)
+         end
+ 
+@@ -111,6 +112,47 @@ module RuboCop
+           parent.return_type? || parent.next_type? || parent.break_type?
+         end
+ 
++        def parentheses_required_for_block_binding?(begin_node)
++          return false unless outer_unparenthesized_call_with_arguments_containing?(begin_node)
++
++          begin_node.each_descendant(:block, :numblock).any? do |block_node|
++            next false if block_node.braces?
++            next false if block_node.send_node.lambda_literal?
++
++            !protected_from_outer_block_binding?(block_node, begin_node)
++          end
++        end
++
++        def outer_unparenthesized_call_with_arguments_containing?(node)
++          node.each_ancestor(:send, :csend).any? do |ancestor|
++            next false if ancestor.parenthesized?
++            next false unless ancestor.arguments?
++
++            ancestor.arguments.any? { |arg| range_covers?(arg.source_range, node.source_range) }
++          end
++        end
++
++        def protected_from_outer_block_binding?(block_node, begin_node)
++          block_node.ancestors.each do |ancestor|
++            break if ancestor == begin_node
++
++            # Parentheses on an inner call, an array literal, or an explicit hash literal provide
++            # a boundary that prevents a `do...end` block from binding to an outer method call.
++            if (ancestor.send_type? || ancestor.csend_type?) && ancestor.parenthesized? && ancestor.arguments?
++              return true if ancestor.arguments.any? { |arg| range_covers?(arg.source_range, block_node.source_range) }
++            end
++
++            return true if ancestor.array_type? && ancestor.loc.begin&.source == '['
++            return true if ancestor.hash_type? && ancestor.braces?
++          end
++
++          false
++        end
++
++        def range_covers?(outer_range, inner_range)
++          outer_range.begin_pos <= inner_range.begin_pos && outer_range.end_pos >= inner_range.end_pos
++        end
++
+         def empty_parentheses?(node)
+           # Don't flag `()`
+           node.children.empty?
+2026-02-12 17:46:18,808 - INFO - Grading answer for rubocop__rubocop-13396...
+2026-02-12 17:46:18,809 - INFO - report: {'rubocop__rubocop-13396': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['does not register an offense for parentheses around a method chain with `do`...`end` block in keyword argument', 'does not register an offense for parentheses around a method chain with `do`...`end` block in keyword argument for safe navigation call', 'does not register an offense for parentheses around a method chain with `do`...`end` numblock in keyword argument', 'does not register an offense for parentheses around a method chain with `do`...`end` numblock in keyword argument for safe navigation call', 'does not register an offense for parentheses around method chains with `do`...`end` block in keyword argument'], 'failure': []}, 'PASS_TO_PASS': {'success': ['accepts an erange ending is a parenthesized condition', 'accepts an erange starting is a parenthesized condition', 'accepts an irange ending is a parenthesized condition', 'accepts an irange starting is a parenthesized condition', 'accepts parens around the arg', 'accepts parentheses around a constant passed to when', 'accepts parentheses around a method call with parenthesized comparison expression receiver', 'accepts parentheses around a method call with parenthesized logical expression receiver', 'accepts parentheses around a method call with unparenthesized arguments', 'accepts parentheses around an erange', 'accepts parentheses around an irange', 'accepts parentheses around arithmetic operator', 'accepts parentheses around comparison operator keywords', 'accepts parentheses around logical operator in double splat', 'accepts parentheses around logical operator in splat', 'accepts parentheses around logical operator in ternary operator', 'accepts parentheses around logical operator keywords (`and`, `and`, `or`)', 'accepts parentheses around logical operator keywords (`or`, `or`, `and`)', 'accepts parentheses around single argument separated by semicolon', 'accepts parentheses around the error passed to rescue', 'accepts parentheses if the argument list is not parenthesized', 'accepts parentheses in `break` with multiline style argument', 'accepts parentheses in `next` with multiline style argument', 'accepts parentheses in `return` with multiline style argument', 'accepts parentheses in super call with hash', 'accepts parentheses in super call with multiline style argument', 'accepts parentheses in yield call with hash', 'accepts parentheses in yield call with multiline style argument', 'accepts parentheses inside an erange', 'accepts parentheses inside an irange', 'accepts parentheses on a function call with arguments', 'accepts parentheses on a function call with no arguments', 'accepts parentheses on a hash literal', 'accepts parentheses on a method call on a class variable', 'accepts parentheses on a method call on a global variable', 'accepts parentheses on a method call on a local variable', 'accepts parentheses on a method call on an instance variable', 'accepts parentheses on a range literal', 'accepts parentheses on an array literal', 'accepts parentheses on an expression', 'accepts parentheses on an int literal', 'accepts parentheses when arguments are unparenthesized', 'accepts parentheses when enclosed in parentheses at `until-post`', 'accepts parentheses when enclosed in parentheses at `while-post`', 'accepts parentheses when they touch the following keyword', 'accepts parentheses when they touch the preceding keyword', 'accepts regexp literal attempts to match against a parenthesized condition', 'accepts the use of parentheses around `and` expressions in assignment', 'accepts the use of parentheses around `or` expressions in assignment', 'accepts variable attempts to match against a parenthesized condition', 'does not register an offense for parens around `lambda` with `do`...`end` block', 'does not register an offense for parens around `proc` with `do`...`end` block', 'registers an offense', 'registers an offense and corrects a class variable', 'registers an offense and corrects a global variable', 'registers an offense and corrects a local variable', 'registers an offense and corrects an array of multiple heredocs', 'registers an offense and corrects an instance variable', 'registers an offense and corrects for a parenthesized item in a hash where the comma is on a line with the closing parens', 'registers an offense and corrects when method arguments are unnecessarily parenthesized', 'registers an offense and corrects when there is a subsequent item', 'registers an offense and corrects when there is a trailing comma', 'registers an offense and corrects when there is assignment', 'registers an offense and corrects when there is no subsequent item', 'registers an offense for parens around `->` with `do`...`end` block', 'registers an offense for parens around `lambda` with `{`...`}` block', 'registers an offense for parens around `proc` with `{`...`}` block', 'registers an offense for parens around a block body', 'registers an offense for parens around a float exponentiation base', 'registers an offense for parens around a literal hash value', 'registers an offense for parens around a literal hash value and following newline', 'registers an offense for parens around a literal in array', 'registers an offense for parens around a literal in array and following newline', 'registers an offense for parens around a negative exponent', 'registers an offense for parens around a positive exponent', 'registers an offense for parens around a receiver of a method call with an argument', 'registers an offense for parens around a variable after semicolon', 'registers an offense for parens around an integer exponentiation base', 'registers an offense for parens around an interpolated expression', 'registers an offense for parens around constant ternary condition', 'registers an offense for parens around last expressions in block body', 'registers an offense for parens around last expressions in method body', 'registers an offense for parens around method arguments of a method call with an argument', 'registers an offense for parens around method body', 'registers an offense for parens around ternary condition', 'registers an offense for parentheses around a comparison expression', 'registers an offense for parentheses around a constant', 'registers an offense for parentheses around a keyword', 'registers an offense for parentheses around a literal', 'registers an offense for parentheses around a logical expression', 'registers an offense for parentheses around a method call', 'registers an offense for parentheses around a method chain with `{`...`}` block in keyword argument', 'registers an offense for parentheses around a method chain with `{`...`}` numblock in keyword argument', 'registers an offense for parentheses around a unary operation', 'registers an offense for parentheses around a variable', 'registers an offense for parentheses around an expression', 'registers an offense if the argument list is parenthesized', 'registers an offense when parentheses in `break` with single style argument', 'registers an offense when parentheses in `next` with single style argument', 'registers an offense when parentheses in `return` with single style argument', 'registers an offense when the use of parentheses around `&&` expressions in assignment', 'registers an offense when the use of parentheses around `||` expressions in assignment', 'registers an offense when there is space around the parentheses', 'registers an offense when using `&&`', 'registers an offense when using `and`', 'registers an offense when using `or`', 'registers an offense when using `||`', 'registers parentheses around `&&` logical operator keywords in method definition', 'registers parentheses around `||` logical operator keywords in method definition', 'registers parentheses around logical operator in `if`...`else`'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for rubocop__rubocop-13396: resolved: True
+2026-02-12 17:46:18,809 - INFO - Attempting to stop container sweb.eval.rubocop__rubocop-13396.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:46:37,264 - INFO - Attempting to remove container sweb.eval.rubocop__rubocop-13396.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:46:37,687 - INFO - Container sweb.eval.rubocop__rubocop-13396.mini-v2-final-gpt-5-2-high removed.

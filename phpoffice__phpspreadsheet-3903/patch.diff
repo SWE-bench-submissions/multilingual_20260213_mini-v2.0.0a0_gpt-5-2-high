@@ -1,0 +1,31 @@
+diff --git a/src/PhpSpreadsheet/Style/NumberFormat/BaseFormatter.php b/src/PhpSpreadsheet/Style/NumberFormat/BaseFormatter.php
+index d6f373d07..3aee60b8f 100644
+--- a/src/PhpSpreadsheet/Style/NumberFormat/BaseFormatter.php
++++ b/src/PhpSpreadsheet/Style/NumberFormat/BaseFormatter.php
+@@ -16,10 +16,23 @@ abstract class BaseFormatter
+     {
+         $thousandsSeparator = StringHelper::getThousandsSeparator();
+         $decimalSeparator = StringHelper::getDecimalSeparator();
+-        if ($thousandsSeparator !== ',' || $decimalSeparator !== '.') {
+-            $value = str_replace(['.', ',', "\u{fffd}"], ["\u{fffd}", '.', ','], $value);
++
++        // Internally most numeric formatting uses ',' for thousands and '.' for decimals.
++        // Convert those default separators to the separators configured in StringHelper.
++        if ($thousandsSeparator === ',' && $decimalSeparator === '.') {
++            return $value;
++        }
++
++        $placeholderThousands = "\u{fffc}";
++        $placeholderDecimal = "\u{fffd}";
++        if (str_contains($value, $placeholderThousands) || str_contains($value, $placeholderDecimal)) {
++            $placeholderThousands = '{THOUSANDS}';
++            $placeholderDecimal = '{DECIMAL}';
+         }
+ 
+-        return $value;
++        // First replace default separators with placeholders, then replace placeholders with configured separators.
++        $value = str_replace([',', '.'], [$placeholderThousands, $placeholderDecimal], $value);
++
++        return str_replace([$placeholderThousands, $placeholderDecimal], [$thousandsSeparator, $decimalSeparator], $value);
+     }
+ }

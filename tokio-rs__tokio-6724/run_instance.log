@@ -1,0 +1,119 @@
+2026-02-12 17:48:41,045 - INFO - Creating container for tokio-rs__tokio-6724...
+2026-02-12 17:48:48,011 - INFO - Container for tokio-rs__tokio-6724 created: c9a143891077de2f99e0dbbd577fa2a236b1b721575c5d497b9397b27c70da44
+2026-02-12 17:48:52,242 - INFO - Container for tokio-rs__tokio-6724 started: c9a143891077de2f99e0dbbd577fa2a236b1b721575c5d497b9397b27c70da44
+2026-02-12 17:48:52,242 - INFO - Intermediate patch for tokio-rs__tokio-6724 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/tokio-rs__tokio-6724/patch.diff, now applying to container...
+2026-02-12 17:48:58,352 - INFO - >>>>> Applied Patch:
+Checking patch tokio/src/io/util/write_all_buf.rs...
+Applied patch tokio/src/io/util/write_all_buf.rs cleanly.
+
+2026-02-12 17:48:59,117 - INFO - Git diff before:
+diff --git a/tokio/src/io/util/write_all_buf.rs b/tokio/src/io/util/write_all_buf.rs
+index 05af7fe9..8052fff0 100644
+--- a/tokio/src/io/util/write_all_buf.rs
++++ b/tokio/src/io/util/write_all_buf.rs
+@@ -3,7 +3,7 @@ use crate::io::AsyncWrite;
+ use bytes::Buf;
+ use pin_project_lite::pin_project;
+ use std::future::Future;
+-use std::io;
++use std::io::{self, IoSlice};
+ use std::marker::PhantomPinned;
+ use std::pin::Pin;
+ use std::task::{Context, Poll};
+@@ -43,9 +43,35 @@ where
+ 
+     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+         let me = self.project();
++
+         while me.buf.has_remaining() {
+-            let n = ready!(Pin::new(&mut *me.writer).poll_write(cx, me.buf.chunk())?);
++            let is_write_vectored = me.writer.is_write_vectored();
++
++            let n = if is_write_vectored {
++                // Limit the number of iovecs passed to `poll_write_vectored`.
++                //
++                // This is a tradeoff between reducing syscalls for fragmented
++                // buffers and keeping stack usage and setup costs low.
++                const MAX_IOVEC: usize = 8;
++
++                let mut iovecs = [IoSlice::new(&[]); MAX_IOVEC];
++                let cnt = me.buf.chunks_vectored(&mut iovecs);
++
++                if cnt == 0 {
++                    // `chunks_vectored` should return at least one chunk when
++                    // `has_remaining()` is true, but fall back to a non-vectored
++                    // write if it doesn't.
++                    ready!(Pin::new(&mut *me.writer).poll_write(cx, me.buf.chunk()))?
++                } else {
++                    ready!(Pin::new(&mut *me.writer)
++                        .poll_write_vectored(cx, &iovecs[..cnt]))?
++                }
++            } else {
++                ready!(Pin::new(&mut *me.writer).poll_write(cx, me.buf.chunk()))?
++            };
++
+             me.buf.advance(n);
++
+             if n == 0 {
+                 return Poll::Ready(Err(io::ErrorKind::WriteZero.into()));
+             }
+2026-02-12 17:48:59,117 - INFO - Eval script for tokio-rs__tokio-6724 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/tokio-rs__tokio-6724/eval.sh; copying to container...
+2026-02-12 17:50:13,784 - INFO - Test runtime: 74.63 seconds
+2026-02-12 17:50:13,784 - INFO - Test output for tokio-rs__tokio-6724 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/tokio-rs__tokio-6724/test_output.txt
+2026-02-12 17:50:13,835 - INFO - Git diff after:
+diff --git a/tokio/src/io/util/write_all_buf.rs b/tokio/src/io/util/write_all_buf.rs
+index 05af7fe9..8052fff0 100644
+--- a/tokio/src/io/util/write_all_buf.rs
++++ b/tokio/src/io/util/write_all_buf.rs
+@@ -3,7 +3,7 @@ use crate::io::AsyncWrite;
+ use bytes::Buf;
+ use pin_project_lite::pin_project;
+ use std::future::Future;
+-use std::io;
++use std::io::{self, IoSlice};
+ use std::marker::PhantomPinned;
+ use std::pin::Pin;
+ use std::task::{Context, Poll};
+@@ -43,9 +43,35 @@ where
+ 
+     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+         let me = self.project();
++
+         while me.buf.has_remaining() {
+-            let n = ready!(Pin::new(&mut *me.writer).poll_write(cx, me.buf.chunk())?);
++            let is_write_vectored = me.writer.is_write_vectored();
++
++            let n = if is_write_vectored {
++                // Limit the number of iovecs passed to `poll_write_vectored`.
++                //
++                // This is a tradeoff between reducing syscalls for fragmented
++                // buffers and keeping stack usage and setup costs low.
++                const MAX_IOVEC: usize = 8;
++
++                let mut iovecs = [IoSlice::new(&[]); MAX_IOVEC];
++                let cnt = me.buf.chunks_vectored(&mut iovecs);
++
++                if cnt == 0 {
++                    // `chunks_vectored` should return at least one chunk when
++                    // `has_remaining()` is true, but fall back to a non-vectored
++                    // write if it doesn't.
++                    ready!(Pin::new(&mut *me.writer).poll_write(cx, me.buf.chunk()))?
++                } else {
++                    ready!(Pin::new(&mut *me.writer)
++                        .poll_write_vectored(cx, &iovecs[..cnt]))?
++                }
++            } else {
++                ready!(Pin::new(&mut *me.writer).poll_write(cx, me.buf.chunk()))?
++            };
++
+             me.buf.advance(n);
++
+             if n == 0 {
+                 return Poll::Ready(Err(io::ErrorKind::WriteZero.into()));
+             }
+2026-02-12 17:50:13,836 - INFO - Grading answer for tokio-rs__tokio-6724...
+2026-02-12 17:50:13,836 - INFO - report: {'tokio-rs__tokio-6724': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['write_all_buf_vectored'], 'failure': []}, 'PASS_TO_PASS': {'success': ['write_all_buf', 'write_buf_err'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for tokio-rs__tokio-6724: resolved: True
+2026-02-12 17:50:13,836 - INFO - Attempting to stop container sweb.eval.tokio-rs__tokio-6724.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:50:35,279 - INFO - Attempting to remove container sweb.eval.tokio-rs__tokio-6724.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:50:36,095 - INFO - Container sweb.eval.tokio-rs__tokio-6724.mini-v2-final-gpt-5-2-high removed.

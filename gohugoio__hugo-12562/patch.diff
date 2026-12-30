@@ -1,0 +1,42 @@
+diff --git a/hugolib/content_map_page.go b/hugolib/content_map_page.go
+index 66baea3d1..db652e7e5 100644
+--- a/hugolib/content_map_page.go
++++ b/hugolib/content_map_page.go
+@@ -919,6 +919,9 @@ func newPageMap(i int, s *Site, mcache *dynacache.Cache, pageTrees *pageTrees) *
+ 	m.pageReverseIndex = &contentTreeReverseIndex{
+ 		initFn: func(rm map[any]contentNodeI) {
+ 			add := func(k string, n contentNodeI) {
++				if k == "" {
++					return
++				}
+ 				existing, found := rm[k]
+ 				if found && existing != ambiguousContentNode {
+ 					rm[k] = ambiguousContentNode
+@@ -932,9 +935,27 @@ func newPageMap(i int, s *Site, mcache *dynacache.Cache, pageTrees *pageTrees) *
+ 				LockType: doctree.LockTypeRead,
+ 				Handle: func(s string, n contentNodeI, match doctree.DimensionFlag) (bool, error) {
+ 					p := n.(*pageState)
++
++					// This is used to support .Site.GetPage "mypage" lookups.
++					//
++					// Historically, this has been backed by a reverse lookup on the content
++					// file's logical base name (taking bundles into account).
++					//
++					// Content adapters create file-less pages, so we also need to index
++					// those pages using their PathInfo.
+ 					if p.File() != nil {
+ 						add(p.File().FileInfo().Meta().PathInfo.BaseNameNoIdentifier(), p)
++						return false, nil
++					}
++
++					if p.m == nil || p.m.pageConfig == nil || !p.m.pageConfig.IsFromContentAdapter {
++						return false, nil
+ 					}
++
++					if pi := p.PathInfo(); pi != nil {
++						add(pi.BaseNameNoIdentifier(), p)
++					}
++
+ 					return false, nil
+ 				},
+ 			}

@@ -1,0 +1,38 @@
+diff --git a/src/core/lombok/eclipse/handlers/HandleStandardException.java b/src/core/lombok/eclipse/handlers/HandleStandardException.java
+index def6e495..3b7e41af 100755
+--- a/src/core/lombok/eclipse/handlers/HandleStandardException.java
++++ b/src/core/lombok/eclipse/handlers/HandleStandardException.java
+@@ -69,9 +69,16 @@ public class HandleStandardException extends EclipseAnnotationHandler<StandardEx
+ 	private void generateNoArgsConstructor(EclipseNode typeNode, AccessLevel level, EclipseNode source) {
+ 		if (hasConstructor(typeNode) != MemberExistsResult.NOT_EXISTS) return;
+ 		int pS = source.get().sourceStart, pE = source.get().sourceEnd;
++		long p = (long) pS << 32 | pE;
++		
++		// Use typed nulls to ensure the delegation target is unambiguous even if other 2-arg constructors exist
++		TypeReference stringType = new QualifiedTypeReference(TypeConstants.JAVA_LANG_STRING, new long[] {p, p, p});
++		TypeReference throwableType = new QualifiedTypeReference(TypeConstants.JAVA_LANG_THROWABLE, new long[] {p, p, p});
++		Expression nullMessage = makeCastExpression(new NullLiteral(pS, pE), stringType, source.get());
++		Expression nullCause = makeCastExpression(new NullLiteral(pS, pE), throwableType, source.get());
+ 		
+ 		ExplicitConstructorCall explicitCall = new ExplicitConstructorCall(ExplicitConstructorCall.This);
+-		explicitCall.arguments = new Expression[] {new NullLiteral(pS, pE), new NullLiteral(pS, pE)};
++		explicitCall.arguments = new Expression[] {nullMessage, nullCause};
+ 		ConstructorDeclaration constructor = createConstructor(level, typeNode, false, false, source, explicitCall, null);
+ 		injectMethod(typeNode, constructor);
+ 	}
+diff --git a/src/core/lombok/javac/handlers/HandleStandardException.java b/src/core/lombok/javac/handlers/HandleStandardException.java
+index dd764233..ce436366 100644
+--- a/src/core/lombok/javac/handlers/HandleStandardException.java
++++ b/src/core/lombok/javac/handlers/HandleStandardException.java
+@@ -81,7 +81,10 @@ public class HandleStandardException extends JavacAnnotationHandler<StandardExce
+ 		if (hasConstructor(typeNode) != MemberExistsResult.NOT_EXISTS) return;
+ 		JavacTreeMaker maker = typeNode.getTreeMaker();
+ 		
+-		List<JCExpression> args = List.<JCExpression>of(maker.Literal(CTC_BOT, null), maker.Literal(CTC_BOT, null));
++		// Use typed nulls to ensure the delegation target is unambiguous even if other 2-arg constructors exist
++		JCExpression nullMessage = maker.TypeCast(genJavaLangTypeRef(typeNode, "String"), maker.Literal(CTC_BOT, null));
++		JCExpression nullCause = maker.TypeCast(genJavaLangTypeRef(typeNode, "Throwable"), maker.Literal(CTC_BOT, null));
++		List<JCExpression> args = List.<JCExpression>of(nullMessage, nullCause);
+ 		JCStatement thisCall = maker.Exec(maker.Apply(List.<JCExpression>nil(), maker.Ident(typeNode.toName("this")), args));
+ 		JCMethodDecl constr = createConstructor(level, typeNode, false, false, source, List.of(thisCall));
+ 		injectMethod(typeNode, constr);

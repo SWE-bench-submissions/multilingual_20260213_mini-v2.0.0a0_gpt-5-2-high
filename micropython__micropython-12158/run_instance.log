@@ -1,0 +1,159 @@
+2026-02-12 17:37:12,289 - INFO - Creating container for micropython__micropython-12158...
+2026-02-12 17:37:18,444 - INFO - Container for micropython__micropython-12158 created: 068bea46f116a9ad64bc794cec6b51544786b9f3f6185466983c3257c6dbeafa
+2026-02-12 17:37:18,840 - INFO - Container for micropython__micropython-12158 started: 068bea46f116a9ad64bc794cec6b51544786b9f3f6185466983c3257c6dbeafa
+2026-02-12 17:37:18,841 - INFO - Intermediate patch for micropython__micropython-12158 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/micropython__micropython-12158/patch.diff, now applying to container...
+2026-02-12 17:37:18,936 - INFO - >>>>> Applied Patch:
+Checking patch py/modthread.c...
+Applied patch py/modthread.c cleanly.
+
+2026-02-12 17:37:20,513 - INFO - Git diff before:
+diff --git a/py/modthread.c b/py/modthread.c
+index 51d63e470..ceeb5cb03 100644
+--- a/py/modthread.c
++++ b/py/modthread.c
+@@ -25,6 +25,7 @@
+  */
+ 
+ #include <stdio.h>
++#include <stdint.h>
+ #include <string.h>
+ 
+ #include "py/runtime.h"
+@@ -151,6 +152,9 @@ typedef struct _thread_entry_args_t {
+     mp_obj_t fun;
+     size_t n_args;
+     size_t n_kw;
++    // The identifier of the thread, equal to the value returned by get_ident()
++    // when called from within the new thread.
++    volatile uintptr_t thread_id;
+     mp_obj_t args[];
+ } thread_entry_args_t;
+ 
+@@ -162,6 +166,9 @@ STATIC void *thread_entry(void *args_in) {
+     mp_state_thread_t ts;
+     mp_thread_set_state(&ts);
+ 
++    // Make the thread ID available to the creator.
++    __atomic_store_n(&args->thread_id, (uintptr_t)&ts, __ATOMIC_RELEASE);
++
+     mp_stack_set_top(&ts + 1); // need to include ts in root-pointer scan
+     mp_stack_set_limit(args->stack_size);
+ 
+@@ -267,10 +274,22 @@ STATIC mp_obj_t mod_thread_start_new_thread(size_t n_args, const mp_obj_t *args)
+     // set the function for thread entry
+     th_args->fun = args[0];
+ 
++    // Initialise so the new thread can publish its ID back to us.
++    th_args->thread_id = 0;
++
+     // spawn the thread!
+     mp_thread_create(thread_entry, th_args, &th_args->stack_size);
+ 
+-    return mp_const_none;
++    // Wait until the new thread has started and published its ID.
++    // This does not wait until the thread is executing Python code.
++    uintptr_t thread_id;
++    while ((thread_id = __atomic_load_n(&th_args->thread_id, __ATOMIC_ACQUIRE)) == 0) {
++        #ifdef MICROPY_EVENT_POLL_HOOK
++        MICROPY_EVENT_POLL_HOOK;
++        #endif
++    }
++
++    return mp_obj_new_int_from_uint(thread_id);
+ }
+ STATIC MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_thread_start_new_thread_obj, 2, 3, mod_thread_start_new_thread);
+2026-02-12 17:37:20,513 - INFO - Eval script for micropython__micropython-12158 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/micropython__micropython-12158/eval.sh; copying to container...
+2026-02-12 17:37:30,175 - INFO - Test runtime: 9.61 seconds
+2026-02-12 17:37:30,175 - INFO - Test output for micropython__micropython-12158 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/micropython__micropython-12158/test_output.txt
+2026-02-12 17:37:30,230 - INFO - Git diff after:
+diff --git a/py/modthread.c b/py/modthread.c
+index 51d63e470..ceeb5cb03 100644
+--- a/py/modthread.c
++++ b/py/modthread.c
+@@ -25,6 +25,7 @@
+  */
+ 
+ #include <stdio.h>
++#include <stdint.h>
+ #include <string.h>
+ 
+ #include "py/runtime.h"
+@@ -151,6 +152,9 @@ typedef struct _thread_entry_args_t {
+     mp_obj_t fun;
+     size_t n_args;
+     size_t n_kw;
++    // The identifier of the thread, equal to the value returned by get_ident()
++    // when called from within the new thread.
++    volatile uintptr_t thread_id;
+     mp_obj_t args[];
+ } thread_entry_args_t;
+ 
+@@ -162,6 +166,9 @@ STATIC void *thread_entry(void *args_in) {
+     mp_state_thread_t ts;
+     mp_thread_set_state(&ts);
+ 
++    // Make the thread ID available to the creator.
++    __atomic_store_n(&args->thread_id, (uintptr_t)&ts, __ATOMIC_RELEASE);
++
+     mp_stack_set_top(&ts + 1); // need to include ts in root-pointer scan
+     mp_stack_set_limit(args->stack_size);
+ 
+@@ -267,10 +274,22 @@ STATIC mp_obj_t mod_thread_start_new_thread(size_t n_args, const mp_obj_t *args)
+     // set the function for thread entry
+     th_args->fun = args[0];
+ 
++    // Initialise so the new thread can publish its ID back to us.
++    th_args->thread_id = 0;
++
+     // spawn the thread!
+     mp_thread_create(thread_entry, th_args, &th_args->stack_size);
+ 
+-    return mp_const_none;
++    // Wait until the new thread has started and published its ID.
++    // This does not wait until the thread is executing Python code.
++    uintptr_t thread_id;
++    while ((thread_id = __atomic_load_n(&th_args->thread_id, __ATOMIC_ACQUIRE)) == 0) {
++        #ifdef MICROPY_EVENT_POLL_HOOK
++        MICROPY_EVENT_POLL_HOOK;
++        #endif
++    }
++
++    return mp_obj_new_int_from_uint(thread_id);
+ }
+ STATIC MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(mod_thread_start_new_thread_obj, 2, 3, mod_thread_start_new_thread);
+ 
+diff --git a/tests/thread/thread_ident1.py b/tests/thread/thread_ident1.py
+index 390193acc..8e106cd31 100644
+--- a/tests/thread/thread_ident1.py
++++ b/tests/thread/thread_ident1.py
+@@ -5,7 +5,11 @@
+ import _thread
+ 
+ 
++tid = None
++
++
+ def thread_entry():
++    global tid
+     tid = _thread.get_ident()
+     print("thread", type(tid) == int, tid != 0, tid != tid_main)
+     global finished
+@@ -16,8 +20,9 @@ tid_main = _thread.get_ident()
+ print("main", type(tid_main) == int, tid_main != 0)
+ 
+ finished = False
+-_thread.start_new_thread(thread_entry, ())
++new_tid = _thread.start_new_thread(thread_entry, ())
+ 
+ while not finished:
+     pass
+-print("done")
++
++print("done", type(new_tid) == int, new_tid == tid)
+2026-02-12 17:37:30,230 - INFO - Git diff changed after running eval script
+2026-02-12 17:37:30,230 - INFO - Grading answer for micropython__micropython-12158...
+2026-02-12 17:37:30,231 - INFO - report: {'micropython__micropython-12158': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': ['thread/thread_ident1.py'], 'failure': []}, 'PASS_TO_PASS': {'success': ['thread/stress_recurse.py', 'thread/stress_schedule.py', 'thread/thread_heap_lock.py', 'thread/thread_gc1.py', 'thread/thread_exc2.py', 'thread/stress_create.py', 'thread/thread_shared1.py', 'thread/thread_shared2.py', 'thread/thread_sleep1.py', 'thread/thread_stacksize1.py', 'thread/stress_heap.py', 'thread/stress_aes.py', 'thread/thread_qstr1.py', 'thread/thread_start1.py', 'thread/thread_start2.py'], 'failure': ['thread/thread_exc1.py', 'thread/thread_exit1.py', 'thread/thread_exit2.py']}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for micropython__micropython-12158: resolved: False
+2026-02-12 17:37:30,231 - INFO - Attempting to stop container sweb.eval.micropython__micropython-12158.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:37:48,125 - INFO - Attempting to remove container sweb.eval.micropython__micropython-12158.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:37:51,783 - INFO - Container sweb.eval.micropython__micropython-12158.mini-v2-final-gpt-5-2-high removed.

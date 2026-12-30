@@ -1,0 +1,114 @@
+diff --git a/modules/logging/filters.go b/modules/logging/filters.go
+index aa96e5ef..d11575a1 100644
+--- a/modules/logging/filters.go
++++ b/modules/logging/filters.go
+@@ -21,6 +21,7 @@ import (
+ 	"net"
+ 	"net/http"
+ 	"net/url"
++	"reflect"
+ 	"regexp"
+ 	"strconv"
+ 
+@@ -456,7 +457,15 @@ func (m *CookieFilter) UnmarshalCaddyfile(d *caddyfile.Dispenser) error {
+ 
+ // Filter filters the input field.
+ func (m CookieFilter) Filter(in zapcore.Field) zapcore.Field {
+-	originRequest := http.Request{Header: http.Header{"Cookie": []string{in.String}}}
++	// The HTTP headers in access logs are usually logged as arrays, even
++	// if there is only one value. We must therefore support filtering both
++	// a plain string value as well as a string array.
++	headerValues, ok := cookieFilterHeaderValues(in)
++	if !ok {
++		return in
++	}
++
++	originRequest := http.Request{Header: http.Header{"Cookie": headerValues}}
+ 	cookies := originRequest.Cookies()
+ 	transformedRequest := http.Request{Header: make(http.Header)}
+ 
+@@ -486,11 +495,83 @@ OUTER:
+ 		transformedRequest.AddCookie(c)
+ 	}
+ 
+-	in.String = transformedRequest.Header.Get("Cookie")
++	// Encode the transformed cookies back into a Cookie header.
++	filteredCookieHeader := transformedRequest.Header.Get("Cookie")
++
++	// Preserve the overall field type.
++	if in.Type == zapcore.ArrayMarshalerType {
++		if filteredCookieHeader == "" {
++			in.Interface = cookieFilterStringArray(nil)
++		} else {
++			in.Interface = cookieFilterStringArray([]string{filteredCookieHeader})
++		}
++		return in
++	}
++
++	if in.Type == zapcore.UnknownType {
++		in.Type = zapcore.StringType
++	}
++	in.String = filteredCookieHeader
+ 
+ 	return in
+ }
+ 
++// cookieFilterHeaderValues extracts the Cookie header values from in.
++// It supports both string fields and string array fields.
++func cookieFilterHeaderValues(in zapcore.Field) ([]string, bool) {
++	switch in.Type {
++	case zapcore.StringType:
++		if in.String == "" {
++			return nil, true
++		}
++		return []string{in.String}, true
++
++	case zapcore.UnknownType:
++		if in.String == "" {
++			return nil, true
++		}
++		return []string{in.String}, true
++
++	case zapcore.ArrayMarshalerType:
++		am, ok := in.Interface.(zapcore.ArrayMarshaler)
++		if !ok {
++			return nil, false
++		}
++
++		// Both zap.Strings() (zap's internal stringArray type) and
++		// caddyhttp.LoggableStringArray are slices under the hood, so we can
++		// extract their values using reflection.
++		rv := reflect.ValueOf(am)
++		if rv.Kind() == reflect.Pointer {
++			if rv.IsNil() {
++				return nil, true
++			}
++			rv = rv.Elem()
++		}
++		if rv.Kind() != reflect.Slice || rv.Type().Elem().Kind() != reflect.String {
++			return nil, false
++		}
++
++		values := make([]string, 0, rv.Len())
++		for i := 0; i < rv.Len(); i++ {
++			values = append(values, rv.Index(i).String())
++		}
++		return values, true
++	}
++
++	return nil, false
++}
++
++// cookieFilterStringArray marshals a slice of strings as a zap array.
++type cookieFilterStringArray []string
++
++func (sa cookieFilterStringArray) MarshalLogArray(enc zapcore.ArrayEncoder) error {
++	for _, s := range sa {
++		enc.AppendString(s)
++	}
++	return nil
++}
++
+ // RegexpFilter is a Caddy log field filter that
+ // replaces the field matching the provided regexp with the indicated string.
+ type RegexpFilter struct {

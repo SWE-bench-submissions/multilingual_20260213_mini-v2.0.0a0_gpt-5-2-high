@@ -1,0 +1,48 @@
+diff --git a/cmd/prometheus/main.go b/cmd/prometheus/main.go
+index ee6cd0c2e..6b3bf4459 100644
+--- a/cmd/prometheus/main.go
++++ b/cmd/prometheus/main.go
+@@ -1009,21 +1009,26 @@ func main() {
+ 		})
+ 	}
+ 
+-	listeners, err := webHandler.Listeners()
+-	if err != nil {
+-		level.Error(logger).Log("msg", "Unable to start web listeners", "err", err)
++	closeQueryEngine := func() {
++		if queryEngine == nil {
++			return
++		}
+ 		if err := queryEngine.Close(); err != nil {
+ 			level.Warn(logger).Log("msg", "Closing query engine failed", "err", err)
+ 		}
++	}
++
++	listeners, err := webHandler.Listeners()
++	if err != nil {
++		level.Error(logger).Log("msg", "Unable to start web listeners", "err", err)
++		closeQueryEngine()
+ 		os.Exit(1)
+ 	}
+ 
+ 	err = toolkit_web.Validate(*webConfig)
+ 	if err != nil {
+ 		level.Error(logger).Log("msg", "Unable to validate web configuration file", "err", err)
+-		if err := queryEngine.Close(); err != nil {
+-			level.Warn(logger).Log("msg", "Closing query engine failed", "err", err)
+-		}
++		closeQueryEngine()
+ 		os.Exit(1)
+ 	}
+ 
+@@ -1045,9 +1050,7 @@ func main() {
+ 				case <-cancel:
+ 					reloadReady.Close()
+ 				}
+-				if err := queryEngine.Close(); err != nil {
+-					level.Warn(logger).Log("msg", "Closing query engine failed", "err", err)
+-				}
++				closeQueryEngine()
+ 				return nil
+ 			},
+ 			func(err error) {

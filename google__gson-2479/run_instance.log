@@ -1,0 +1,161 @@
+2026-02-12 17:26:33,043 - INFO - Creating container for google__gson-2479...
+2026-02-12 17:26:39,910 - INFO - Container for google__gson-2479 created: fd64f8f6b6c1494af3a97b7efea6c9bd638a410142812adfc6f9f218ef883003
+2026-02-12 17:26:40,673 - INFO - Container for google__gson-2479 started: fd64f8f6b6c1494af3a97b7efea6c9bd638a410142812adfc6f9f218ef883003
+2026-02-12 17:26:40,673 - INFO - Intermediate patch for google__gson-2479 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/google__gson-2479/patch.diff, now applying to container...
+2026-02-12 17:26:41,350 - INFO - >>>>> Applied Patch:
+Checking patch gson/src/main/java/com/google/gson/GsonBuilder.java...
+Applied patch gson/src/main/java/com/google/gson/GsonBuilder.java cleanly.
+
+2026-02-12 17:26:41,980 - INFO - Git diff before:
+diff --git a/gson/src/main/java/com/google/gson/GsonBuilder.java b/gson/src/main/java/com/google/gson/GsonBuilder.java
+index 68eb7d71..bc6e0940 100644
+--- a/gson/src/main/java/com/google/gson/GsonBuilder.java
++++ b/gson/src/main/java/com/google/gson/GsonBuilder.java
+@@ -650,6 +650,13 @@ public final class GsonBuilder {
+    * all the required interfaces for custom serialization with Gson. If a type adapter was
+    * previously registered for the specified {@code type}, it is overwritten.
+    *
++   * <p>Note that {@code GsonBuilder} does not support overwriting Gson built-in adapters for
++   * {@link Object} and for {@link JsonElement} (and its subclasses). Attempting to register an
++   * adapter for one of these types will throw an exception.
++   *
++   * <p>If you want to use a custom adapter for a specific field, you can use {@link com.google.gson.annotations.JsonAdapter @JsonAdapter}
++   * instead.
++   *
+    * <p>This registers the type specified and no other types: you must manually register related
+    * types! For example, applications registering {@code boolean.class} should also register {@code
+    * Boolean.class}.
+@@ -668,6 +675,18 @@ public final class GsonBuilder {
+   @CanIgnoreReturnValue
+   public GsonBuilder registerTypeAdapter(Type type, Object typeAdapter) {
+     Objects.requireNonNull(type);
++    TypeToken<?> typeToken = TypeToken.get(type);
++    Class<?> rawType = typeToken.getRawType();
++    if (rawType == Object.class) {
++      throw new IllegalArgumentException(
++          "Cannot register type adapter for " + Object.class.getName() + "; Gson has a built-in adapter "
++              + "for this type which cannot be overwritten. Use @JsonAdapter instead.");
++    }
++    if (JsonElement.class.isAssignableFrom(rawType)) {
++      throw new IllegalArgumentException(
++          "Cannot register type adapter for " + JsonElement.class.getName() + " (or its subclasses); Gson has a "
++              + "built-in adapter for this type which cannot be overwritten. Use @JsonAdapter instead.");
++    }
+     $Gson$Preconditions.checkArgument(typeAdapter instanceof JsonSerializer<?>
+         || typeAdapter instanceof JsonDeserializer<?>
+         || typeAdapter instanceof InstanceCreator<?>
+@@ -676,7 +695,6 @@ public final class GsonBuilder {
+       instanceCreators.put(type, (InstanceCreator<?>) typeAdapter);
+     }
+     if (typeAdapter instanceof JsonSerializer<?> || typeAdapter instanceof JsonDeserializer<?>) {
+-      TypeToken<?> typeToken = TypeToken.get(type);
+       factories.add(TreeTypeAdapter.newFactoryWithMatchRawType(typeToken, typeAdapter));
+     }
+     if (typeAdapter instanceof TypeAdapter<?>) {
+@@ -713,6 +731,13 @@ public final class GsonBuilder {
+    * type hierarchy, it is overridden. If a type adapter is registered for a specific type in
+    * the type hierarchy, it will be invoked instead of the one registered for the type hierarchy.
+    *
++   * <p>Note that {@code GsonBuilder} does not support overwriting Gson built-in adapter for
++   * {@link JsonElement} (and its subclasses). Attempting to register an adapter for one of these
++   * types will throw an exception.
++   *
++   * <p>If you want to use a custom adapter for a specific field, you can use {@link com.google.gson.annotations.JsonAdapter @JsonAdapter}
++   * instead.
++   *
+    * @param baseType the class definition for the type adapter being registered for the base class
+    *        or interface
+    * @param typeAdapter This object must implement at least one of {@link TypeAdapter},
+@@ -723,6 +748,11 @@ public final class GsonBuilder {
+   @CanIgnoreReturnValue
+   public GsonBuilder registerTypeHierarchyAdapter(Class<?> baseType, Object typeAdapter) {
+     Objects.requireNonNull(baseType);
++    if (JsonElement.class.isAssignableFrom(baseType)) {
++      throw new IllegalArgumentException(
++          "Cannot register type hierarchy adapter for " + JsonElement.class.getName() + " (or its subclasses); Gson has a "
++              + "built-in adapter for this type which cannot be overwritten. Use @JsonAdapter instead.");
++    }
+     $Gson$Preconditions.checkArgument(typeAdapter instanceof JsonSerializer<?>
+         || typeAdapter instanceof JsonDeserializer<?>
+         || typeAdapter instanceof TypeAdapter<?>);
+2026-02-12 17:26:41,980 - INFO - Eval script for google__gson-2479 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/google__gson-2479/eval.sh; copying to container...
+2026-02-12 17:35:56,626 - INFO - Test runtime: 554.61 seconds
+2026-02-12 17:35:56,626 - INFO - Test output for google__gson-2479 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/google__gson-2479/test_output.txt
+2026-02-12 17:35:56,692 - INFO - Git diff after:
+diff --git a/gson/src/main/java/com/google/gson/GsonBuilder.java b/gson/src/main/java/com/google/gson/GsonBuilder.java
+index 68eb7d71..bc6e0940 100644
+--- a/gson/src/main/java/com/google/gson/GsonBuilder.java
++++ b/gson/src/main/java/com/google/gson/GsonBuilder.java
+@@ -650,6 +650,13 @@ public final class GsonBuilder {
+    * all the required interfaces for custom serialization with Gson. If a type adapter was
+    * previously registered for the specified {@code type}, it is overwritten.
+    *
++   * <p>Note that {@code GsonBuilder} does not support overwriting Gson built-in adapters for
++   * {@link Object} and for {@link JsonElement} (and its subclasses). Attempting to register an
++   * adapter for one of these types will throw an exception.
++   *
++   * <p>If you want to use a custom adapter for a specific field, you can use {@link com.google.gson.annotations.JsonAdapter @JsonAdapter}
++   * instead.
++   *
+    * <p>This registers the type specified and no other types: you must manually register related
+    * types! For example, applications registering {@code boolean.class} should also register {@code
+    * Boolean.class}.
+@@ -668,6 +675,18 @@ public final class GsonBuilder {
+   @CanIgnoreReturnValue
+   public GsonBuilder registerTypeAdapter(Type type, Object typeAdapter) {
+     Objects.requireNonNull(type);
++    TypeToken<?> typeToken = TypeToken.get(type);
++    Class<?> rawType = typeToken.getRawType();
++    if (rawType == Object.class) {
++      throw new IllegalArgumentException(
++          "Cannot register type adapter for " + Object.class.getName() + "; Gson has a built-in adapter "
++              + "for this type which cannot be overwritten. Use @JsonAdapter instead.");
++    }
++    if (JsonElement.class.isAssignableFrom(rawType)) {
++      throw new IllegalArgumentException(
++          "Cannot register type adapter for " + JsonElement.class.getName() + " (or its subclasses); Gson has a "
++              + "built-in adapter for this type which cannot be overwritten. Use @JsonAdapter instead.");
++    }
+     $Gson$Preconditions.checkArgument(typeAdapter instanceof JsonSerializer<?>
+         || typeAdapter instanceof JsonDeserializer<?>
+         || typeAdapter instanceof InstanceCreator<?>
+@@ -676,7 +695,6 @@ public final class GsonBuilder {
+       instanceCreators.put(type, (InstanceCreator<?>) typeAdapter);
+     }
+     if (typeAdapter instanceof JsonSerializer<?> || typeAdapter instanceof JsonDeserializer<?>) {
+-      TypeToken<?> typeToken = TypeToken.get(type);
+       factories.add(TreeTypeAdapter.newFactoryWithMatchRawType(typeToken, typeAdapter));
+     }
+     if (typeAdapter instanceof TypeAdapter<?>) {
+@@ -713,6 +731,13 @@ public final class GsonBuilder {
+    * type hierarchy, it is overridden. If a type adapter is registered for a specific type in
+    * the type hierarchy, it will be invoked instead of the one registered for the type hierarchy.
+    *
++   * <p>Note that {@code GsonBuilder} does not support overwriting Gson built-in adapter for
++   * {@link JsonElement} (and its subclasses). Attempting to register an adapter for one of these
++   * types will throw an exception.
++   *
++   * <p>If you want to use a custom adapter for a specific field, you can use {@link com.google.gson.annotations.JsonAdapter @JsonAdapter}
++   * instead.
++   *
+    * @param baseType the class definition for the type adapter being registered for the base class
+    *        or interface
+    * @param typeAdapter This object must implement at least one of {@link TypeAdapter},
+@@ -723,6 +748,11 @@ public final class GsonBuilder {
+   @CanIgnoreReturnValue
+   public GsonBuilder registerTypeHierarchyAdapter(Class<?> baseType, Object typeAdapter) {
+     Objects.requireNonNull(baseType);
++    if (JsonElement.class.isAssignableFrom(baseType)) {
++      throw new IllegalArgumentException(
++          "Cannot register type hierarchy adapter for " + JsonElement.class.getName() + " (or its subclasses); Gson has a "
++              + "built-in adapter for this type which cannot be overwritten. Use @JsonAdapter instead.");
++    }
+     $Gson$Preconditions.checkArgument(typeAdapter instanceof JsonSerializer<?>
+         || typeAdapter instanceof JsonDeserializer<?>
+         || typeAdapter instanceof TypeAdapter<?>);
+2026-02-12 17:35:56,692 - INFO - Grading answer for google__gson-2479...
+2026-02-12 17:35:56,695 - INFO - report: {'google__gson-2479': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': [], 'failure': ['com.google.gson.GsonBuilderTest#testRegisterTypeAdapterForObjectAndJsonElements', 'com.google.gson.GsonBuilderTest#testRegisterTypeHierarchyAdapterJsonElements']}, 'PASS_TO_PASS': {'success': ['com.google.gson.GsonBuilderTest#testModificationAfterCreate'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for google__gson-2479: resolved: False
+2026-02-12 17:35:56,699 - INFO - Attempting to stop container sweb.eval.google__gson-2479.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:36:21,925 - INFO - Attempting to remove container sweb.eval.google__gson-2479.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:36:23,126 - INFO - Container sweb.eval.google__gson-2479.mini-v2-final-gpt-5-2-high removed.

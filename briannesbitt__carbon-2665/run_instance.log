@@ -1,0 +1,175 @@
+2026-02-12 16:58:43,008 - INFO - Creating container for briannesbitt__carbon-2665...
+2026-02-12 16:59:08,415 - INFO - Container for briannesbitt__carbon-2665 created: 6f679c84f5202766a0d49d272fd968bf8b55535a2fd4ea421f5e5c26f7ec4a93
+2026-02-12 16:59:32,619 - INFO - Container for briannesbitt__carbon-2665 started: 6f679c84f5202766a0d49d272fd968bf8b55535a2fd4ea421f5e5c26f7ec4a93
+2026-02-12 16:59:32,710 - INFO - Intermediate patch for briannesbitt__carbon-2665 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/briannesbitt__carbon-2665/patch.diff, now applying to container...
+2026-02-12 16:59:50,162 - INFO - >>>>> Applied Patch:
+Checking patch src/Carbon/Traits/Rounding.php...
+Applied patch src/Carbon/Traits/Rounding.php cleanly.
+
+2026-02-12 16:59:55,304 - INFO - Git diff before:
+diff --git a/src/Carbon/Traits/Rounding.php b/src/Carbon/Traits/Rounding.php
+index c991a9b0..6f0309ce 100644
+--- a/src/Carbon/Traits/Rounding.php
++++ b/src/Carbon/Traits/Rounding.php
+@@ -79,6 +79,8 @@ trait Rounding
+         $arguments = null;
+         $factor = $this->year < 0 ? -1 : 1;
+         $changes = [];
++        $scaledValue = null;
++        $scaledFactor = 1;
+ 
+         foreach ($ranges as $unit => [$minimum, $maximum]) {
+             if ($normalizedUnit === $unit) {
+@@ -86,6 +88,11 @@ trait Rounding
+                 $fraction = $precision - floor($precision);
+                 $found = true;
+ 
++                if ($function === 'floor') {
++                    $scaledValue = $this->$unit - $minimum;
++                    $scaledFactor = 1;
++                }
++
+                 continue;
+             }
+ 
+@@ -94,6 +101,12 @@ trait Rounding
+                 $factor /= $delta;
+                 $fraction *= $delta;
+                 $arguments[0] += ($this->$unit - $minimum) * $factor;
++
++                if ($function === 'floor' && $scaledValue !== null) {
++                    $scaledValue = $scaledValue * $delta + ($this->$unit - $minimum);
++                    $scaledFactor *= $delta;
++                }
++
+                 $changes[$unit] = round(
+                     $minimum + ($fraction ? $fraction * $function(($this->$unit - $minimum) / $fraction) : 0)
+                 );
+@@ -108,7 +121,38 @@ trait Rounding
+         }
+ 
+         [$value, $minimum] = $arguments;
+-        $normalizedValue = floor($function(($value - $minimum) / $precision) * $precision + $minimum);
++        $normalizedValue = null;
++
++        if ($function === 'floor' && $scaledValue !== null) {
++            $precisionInt = (int) round($precision);
++
++            if (abs($precision - $precisionInt) < 1e-12 && $precisionInt !== 0 && $scaledFactor <= intdiv(PHP_INT_MAX, abs($precisionInt))) {
++                $precisionScaled = $precisionInt * $scaledFactor;
++            } else {
++                $precisionScaled = (int) round($precision * $scaledFactor);
++            }
++
++            if ($precisionScaled !== 0) {
++                // intdiv() truncates toward 0, we need a floor division for negative values.
++                if ($scaledValue >= 0) {
++                    $steps = intdiv($scaledValue, $precisionScaled);
++                } else {
++                    $steps = -intdiv(-$scaledValue + $precisionScaled - 1, $precisionScaled);
++                }
++
++                $normalizedScaled = $steps * $precisionScaled;
++
++                if ($normalizedScaled >= 0) {
++                    $normalizedValue = intdiv($normalizedScaled, $scaledFactor) + $minimum;
++                } else {
++                    $normalizedValue = -intdiv(-$normalizedScaled + $scaledFactor - 1, $scaledFactor) + $minimum;
++                }
++            }
++        }
++
++        if ($normalizedValue === null) {
++            $normalizedValue = floor($function(($value - $minimum) / $precision) * $precision + $minimum);
++        }
+ 
+         /** @var CarbonInterface $result */
+         $result = $this->$normalizedUnit($normalizedValue);
+2026-02-12 16:59:55,304 - INFO - Eval script for briannesbitt__carbon-2665 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/briannesbitt__carbon-2665/eval.sh; copying to container...
+2026-02-12 17:00:40,667 - INFO - Test runtime: 45.30 seconds
+2026-02-12 17:00:40,667 - INFO - Test output for briannesbitt__carbon-2665 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/briannesbitt__carbon-2665/test_output.txt
+2026-02-12 17:00:40,698 - INFO - Git diff after:
+diff --git a/src/Carbon/Traits/Rounding.php b/src/Carbon/Traits/Rounding.php
+index c991a9b0..6f0309ce 100644
+--- a/src/Carbon/Traits/Rounding.php
++++ b/src/Carbon/Traits/Rounding.php
+@@ -79,6 +79,8 @@ trait Rounding
+         $arguments = null;
+         $factor = $this->year < 0 ? -1 : 1;
+         $changes = [];
++        $scaledValue = null;
++        $scaledFactor = 1;
+ 
+         foreach ($ranges as $unit => [$minimum, $maximum]) {
+             if ($normalizedUnit === $unit) {
+@@ -86,6 +88,11 @@ trait Rounding
+                 $fraction = $precision - floor($precision);
+                 $found = true;
+ 
++                if ($function === 'floor') {
++                    $scaledValue = $this->$unit - $minimum;
++                    $scaledFactor = 1;
++                }
++
+                 continue;
+             }
+ 
+@@ -94,6 +101,12 @@ trait Rounding
+                 $factor /= $delta;
+                 $fraction *= $delta;
+                 $arguments[0] += ($this->$unit - $minimum) * $factor;
++
++                if ($function === 'floor' && $scaledValue !== null) {
++                    $scaledValue = $scaledValue * $delta + ($this->$unit - $minimum);
++                    $scaledFactor *= $delta;
++                }
++
+                 $changes[$unit] = round(
+                     $minimum + ($fraction ? $fraction * $function(($this->$unit - $minimum) / $fraction) : 0)
+                 );
+@@ -108,7 +121,38 @@ trait Rounding
+         }
+ 
+         [$value, $minimum] = $arguments;
+-        $normalizedValue = floor($function(($value - $minimum) / $precision) * $precision + $minimum);
++        $normalizedValue = null;
++
++        if ($function === 'floor' && $scaledValue !== null) {
++            $precisionInt = (int) round($precision);
++
++            if (abs($precision - $precisionInt) < 1e-12 && $precisionInt !== 0 && $scaledFactor <= intdiv(PHP_INT_MAX, abs($precisionInt))) {
++                $precisionScaled = $precisionInt * $scaledFactor;
++            } else {
++                $precisionScaled = (int) round($precision * $scaledFactor);
++            }
++
++            if ($precisionScaled !== 0) {
++                // intdiv() truncates toward 0, we need a floor division for negative values.
++                if ($scaledValue >= 0) {
++                    $steps = intdiv($scaledValue, $precisionScaled);
++                } else {
++                    $steps = -intdiv(-$scaledValue + $precisionScaled - 1, $precisionScaled);
++                }
++
++                $normalizedScaled = $steps * $precisionScaled;
++
++                if ($normalizedScaled >= 0) {
++                    $normalizedValue = intdiv($normalizedScaled, $scaledFactor) + $minimum;
++                } else {
++                    $normalizedValue = -intdiv(-$normalizedScaled + $scaledFactor - 1, $scaledFactor) + $minimum;
++                }
++            }
++        }
++
++        if ($normalizedValue === null) {
++            $normalizedValue = floor($function(($value - $minimum) / $precision) * $precision + $minimum);
++        }
+ 
+         /** @var CarbonInterface $result */
+         $result = $this->$normalizedUnit($normalizedValue);
+2026-02-12 17:00:40,698 - INFO - Grading answer for briannesbitt__carbon-2665...
+2026-02-12 17:00:40,699 - INFO - report: {'briannesbitt__carbon-2665': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['Round > Floor year'], 'failure': []}, 'PASS_TO_PASS': {'success': ['Round > Round with default unit', 'Round > Round with strings', 'Round > Round with strings exception', 'Round > Round with interval', 'Round > Round with interval exception', 'Round > Round with base unit', 'Round > Round with meta unit', 'Round > Round week', 'Round > Ceil month', 'Round > Round invalid argument'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for briannesbitt__carbon-2665: resolved: True
+2026-02-12 17:00:40,699 - INFO - Attempting to stop container sweb.eval.briannesbitt__carbon-2665.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:00:59,322 - INFO - Attempting to remove container sweb.eval.briannesbitt__carbon-2665.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:01:00,566 - INFO - Container sweb.eval.briannesbitt__carbon-2665.mini-v2-final-gpt-5-2-high removed.

@@ -1,0 +1,145 @@
+2026-02-12 17:26:04,947 - INFO - Creating container for google__gson-2311...
+2026-02-12 17:26:16,663 - INFO - Container for google__gson-2311 created: 9779f4e645d5f81b9d02f6988a043f3099f6448c5c0485f06e7f8d340b4c24b5
+2026-02-12 17:26:17,380 - INFO - Container for google__gson-2311 started: 9779f4e645d5f81b9d02f6988a043f3099f6448c5c0485f06e7f8d340b4c24b5
+2026-02-12 17:26:17,380 - INFO - Intermediate patch for google__gson-2311 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/google__gson-2311/patch.diff, now applying to container...
+2026-02-12 17:26:17,937 - INFO - >>>>> Applied Patch:
+Checking patch gson/src/main/java/com/google/gson/JsonPrimitive.java...
+Applied patch gson/src/main/java/com/google/gson/JsonPrimitive.java cleanly.
+
+2026-02-12 17:26:18,222 - INFO - Git diff before:
+diff --git a/gson/src/main/java/com/google/gson/JsonPrimitive.java b/gson/src/main/java/com/google/gson/JsonPrimitive.java
+index 66dacfe5..bba7d83d 100644
+--- a/gson/src/main/java/com/google/gson/JsonPrimitive.java
++++ b/gson/src/main/java/com/google/gson/JsonPrimitive.java
+@@ -254,8 +254,7 @@ public final class JsonPrimitive extends JsonElement {
+     }
+     // Using recommended hashing algorithm from Effective Java for longs and doubles
+     if (isIntegral(this)) {
+-      long value = getAsNumber().longValue();
+-      return (int) (value ^ (value >>> 32));
++      return hashCodeOfIntegralNumber((Number) value);
+     }
+     if (value instanceof Number) {
+       long value = Double.doubleToLongBits(getAsNumber().doubleValue());
+@@ -282,7 +281,8 @@ public final class JsonPrimitive extends JsonElement {
+       return other.value == null;
+     }
+     if (isIntegral(this) && isIntegral(other)) {
+-      return getAsNumber().longValue() == other.getAsNumber().longValue();
++      // Compare integral types (including BigInteger) without loss of precision
++      return toBigInteger(getAsNumber()).equals(toBigInteger(other.getAsNumber()));
+     }
+     if (value instanceof Number && other.value instanceof Number) {
+       double a = getAsNumber().doubleValue();
+@@ -294,6 +294,38 @@ public final class JsonPrimitive extends JsonElement {
+     return value.equals(other.value);
+   }
+ 
++  private static final BigInteger BIG_INTEGER_LONG_MAX_VALUE = BigInteger.valueOf(Long.MAX_VALUE);
++  private static final BigInteger BIG_INTEGER_LONG_MIN_VALUE = BigInteger.valueOf(Long.MIN_VALUE);
++
++  private static int hashCodeOfIntegralNumber(Number number) {
++    if (number instanceof BigInteger) {
++      BigInteger bigInteger = (BigInteger) number;
++      if (isBigIntegerWithinLongRange(bigInteger)) {
++        return hashCodeOfLong(bigInteger.longValue());
++      }
++      // Not in long range; use BigInteger's hashCode which considers all bits
++      return bigInteger.hashCode();
++    }
++
++    return hashCodeOfLong(number.longValue());
++  }
++
++  private static int hashCodeOfLong(long value) {
++    return (int) (value ^ (value >>> 32));
++  }
++
++  private static boolean isBigIntegerWithinLongRange(BigInteger bigInteger) {
++    return bigInteger.compareTo(BIG_INTEGER_LONG_MAX_VALUE) <= 0
++        && bigInteger.compareTo(BIG_INTEGER_LONG_MIN_VALUE) >= 0;
++  }
++
++  private static BigInteger toBigInteger(Number number) {
++    return (number instanceof BigInteger)
++        ? (BigInteger) number
++        : BigInteger.valueOf(number.longValue());
++  }
++
++
+   /**
+    * Returns true if the specified number is an integral type
+    * (Long, Integer, Short, Byte, BigInteger)
+2026-02-12 17:26:18,222 - INFO - Eval script for google__gson-2311 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/google__gson-2311/eval.sh; copying to container...
+2026-02-12 17:32:59,106 - INFO - Test runtime: 400.81 seconds
+2026-02-12 17:32:59,107 - INFO - Test output for google__gson-2311 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/google__gson-2311/test_output.txt
+2026-02-12 17:32:59,153 - INFO - Git diff after:
+diff --git a/gson/src/main/java/com/google/gson/JsonPrimitive.java b/gson/src/main/java/com/google/gson/JsonPrimitive.java
+index 66dacfe5..bba7d83d 100644
+--- a/gson/src/main/java/com/google/gson/JsonPrimitive.java
++++ b/gson/src/main/java/com/google/gson/JsonPrimitive.java
+@@ -254,8 +254,7 @@ public final class JsonPrimitive extends JsonElement {
+     }
+     // Using recommended hashing algorithm from Effective Java for longs and doubles
+     if (isIntegral(this)) {
+-      long value = getAsNumber().longValue();
+-      return (int) (value ^ (value >>> 32));
++      return hashCodeOfIntegralNumber((Number) value);
+     }
+     if (value instanceof Number) {
+       long value = Double.doubleToLongBits(getAsNumber().doubleValue());
+@@ -282,7 +281,8 @@ public final class JsonPrimitive extends JsonElement {
+       return other.value == null;
+     }
+     if (isIntegral(this) && isIntegral(other)) {
+-      return getAsNumber().longValue() == other.getAsNumber().longValue();
++      // Compare integral types (including BigInteger) without loss of precision
++      return toBigInteger(getAsNumber()).equals(toBigInteger(other.getAsNumber()));
+     }
+     if (value instanceof Number && other.value instanceof Number) {
+       double a = getAsNumber().doubleValue();
+@@ -294,6 +294,38 @@ public final class JsonPrimitive extends JsonElement {
+     return value.equals(other.value);
+   }
+ 
++  private static final BigInteger BIG_INTEGER_LONG_MAX_VALUE = BigInteger.valueOf(Long.MAX_VALUE);
++  private static final BigInteger BIG_INTEGER_LONG_MIN_VALUE = BigInteger.valueOf(Long.MIN_VALUE);
++
++  private static int hashCodeOfIntegralNumber(Number number) {
++    if (number instanceof BigInteger) {
++      BigInteger bigInteger = (BigInteger) number;
++      if (isBigIntegerWithinLongRange(bigInteger)) {
++        return hashCodeOfLong(bigInteger.longValue());
++      }
++      // Not in long range; use BigInteger's hashCode which considers all bits
++      return bigInteger.hashCode();
++    }
++
++    return hashCodeOfLong(number.longValue());
++  }
++
++  private static int hashCodeOfLong(long value) {
++    return (int) (value ^ (value >>> 32));
++  }
++
++  private static boolean isBigIntegerWithinLongRange(BigInteger bigInteger) {
++    return bigInteger.compareTo(BIG_INTEGER_LONG_MAX_VALUE) <= 0
++        && bigInteger.compareTo(BIG_INTEGER_LONG_MIN_VALUE) >= 0;
++  }
++
++  private static BigInteger toBigInteger(Number number) {
++    return (number instanceof BigInteger)
++        ? (BigInteger) number
++        : BigInteger.valueOf(number.longValue());
++  }
++
++
+   /**
+    * Returns true if the specified number is an integral type
+    * (Long, Integer, Short, Byte, BigInteger)
+2026-02-12 17:32:59,153 - INFO - Grading answer for google__gson-2311...
+2026-02-12 17:32:59,155 - INFO - report: {'google__gson-2311': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': False, 'tests_status': {'FAIL_TO_PASS': {'success': [], 'failure': ['com.google.gson.JsonPrimitiveTest#testEqualsIntegerAndBigInteger']}, 'PASS_TO_PASS': {'success': ['com.google.gson.JsonPrimitiveTest#testLongEqualsBigInteger', 'com.google.gson.JsonPrimitiveTest#testEqualsAcrossTypes'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for google__gson-2311: resolved: False
+2026-02-12 17:32:59,155 - INFO - Attempting to stop container sweb.eval.google__gson-2311.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:33:18,909 - INFO - Attempting to remove container sweb.eval.google__gson-2311.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:33:20,113 - INFO - Container sweb.eval.google__gson-2311.mini-v2-final-gpt-5-2-high removed.

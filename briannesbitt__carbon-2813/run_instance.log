@@ -1,0 +1,90 @@
+2026-02-12 16:59:48,253 - INFO - Creating container for briannesbitt__carbon-2813...
+2026-02-12 17:00:34,729 - INFO - Container for briannesbitt__carbon-2813 created: 2434f2265174187a78bcde6e7af1ae1075aec146207ccd497ff7506ff440f15f
+2026-02-12 17:00:38,420 - INFO - Container for briannesbitt__carbon-2813 started: 2434f2265174187a78bcde6e7af1ae1075aec146207ccd497ff7506ff440f15f
+2026-02-12 17:00:38,420 - INFO - Intermediate patch for briannesbitt__carbon-2813 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/briannesbitt__carbon-2813/patch.diff, now applying to container...
+2026-02-12 17:00:49,161 - INFO - >>>>> Applied Patch:
+Checking patch src/Carbon/FactoryImmutable.php...
+Applied patch src/Carbon/FactoryImmutable.php cleanly.
+
+2026-02-12 17:00:51,187 - INFO - Git diff before:
+diff --git a/src/Carbon/FactoryImmutable.php b/src/Carbon/FactoryImmutable.php
+index 715f5e78..3acf1b79 100644
+--- a/src/Carbon/FactoryImmutable.php
++++ b/src/Carbon/FactoryImmutable.php
+@@ -13,6 +13,23 @@ namespace Carbon;
+ 
+ use Closure;
+ 
++if (!interface_exists('Psr\Clock\ClockInterface')) {
++    /**
++     * @internal
++     *
++     * Minimal fallback for psr/clock so Carbon\FactoryImmutable can safely implement
++     * Psr\Clock\ClockInterface without requiring an explicit dependency.
++     *
++     * It is only declared if the PSR interface is not already available.
++     */
++    interface PsrClockInterface
++    {
++        public function now(): \DateTimeImmutable;
++    }
++
++    class_alias(PsrClockInterface::class, 'Psr\Clock\ClockInterface');
++}
++
+ /**
+  * A factory to generate CarbonImmutable instances with common settings.
+  *
+@@ -237,7 +254,12 @@ use Closure;
+  *
+  * </autodoc>
+  */
+-class FactoryImmutable extends Factory
++class FactoryImmutable extends Factory implements \Psr\Clock\ClockInterface
+ {
+     protected $className = CarbonImmutable::class;
++
++    public function now($tz = null): \DateTimeImmutable
++    {
++        return $this->__call('now', \func_get_args());
++    }
+ }
+2026-02-12 17:00:51,187 - INFO - Eval script for briannesbitt__carbon-2813 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/briannesbitt__carbon-2813/eval.sh; copying to container...
+2026-02-12 17:30:51,492 - ERROR - Error in evaluating model for briannesbitt__carbon-2813: 400 Client Error for http+docker://localhost/v1.52/exec/2177873938fd73efe7a605eb945332f5e64a2784f4184cc25f05d419569b8133/start: Bad Request ("OCI runtime exec failed: exec failed: unable to start container process: exec: "kill": executable file not found in $PATH")
+Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/.venv/lib/python3.12/site-packages/docker/api/client.py", line 275, in _raise_for_status
+    response.raise_for_status()
+  File "/home/azureuser/SWE-bench/.venv/lib/python3.12/site-packages/requests/models.py", line 1026, in raise_for_status
+    raise HTTPError(http_error_msg, response=self)
+requests.exceptions.HTTPError: 400 Client Error: Bad Request for url: http+docker://localhost/v1.52/exec/2177873938fd73efe7a605eb945332f5e64a2784f4184cc25f05d419569b8133/start
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/azureuser/SWE-bench/swebench/harness/run_evaluation.py", line 206, in run_instance
+    test_output, timed_out, total_runtime = exec_run_with_timeout(
+                                            ^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/azureuser/SWE-bench/swebench/harness/docker_utils.py", line 214, in exec_run_with_timeout
+    container.exec_run(f"kill -TERM {exec_pid}", detach=True)
+  File "/home/azureuser/SWE-bench/.venv/lib/python3.12/site-packages/docker/models/containers.py", line 213, in exec_run
+    exec_output = self.client.api.exec_start(
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/azureuser/SWE-bench/.venv/lib/python3.12/site-packages/docker/utils/decorators.py", line 19, in wrapped
+    return f(self, resource_id, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/azureuser/SWE-bench/.venv/lib/python3.12/site-packages/docker/api/exec_api.py", line 166, in exec_start
+    return self._result(res)
+           ^^^^^^^^^^^^^^^^^
+  File "/home/azureuser/SWE-bench/.venv/lib/python3.12/site-packages/docker/api/client.py", line 281, in _result
+    self._raise_for_status(response)
+  File "/home/azureuser/SWE-bench/.venv/lib/python3.12/site-packages/docker/api/client.py", line 277, in _raise_for_status
+    raise create_api_error_from_http_exception(e) from e
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/azureuser/SWE-bench/.venv/lib/python3.12/site-packages/docker/errors.py", line 39, in create_api_error_from_http_exception
+    raise cls(e, response=response, explanation=explanation) from e
+docker.errors.APIError: 400 Client Error for http+docker://localhost/v1.52/exec/2177873938fd73efe7a605eb945332f5e64a2784f4184cc25f05d419569b8133/start: Bad Request ("OCI runtime exec failed: exec failed: unable to start container process: exec: "kill": executable file not found in $PATH")
+
+Check (logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/briannesbitt__carbon-2813/run_instance.log) for more information.
+2026-02-12 17:30:51,492 - INFO - Attempting to stop container sweb.eval.briannesbitt__carbon-2813.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:31:14,504 - INFO - Attempting to remove container sweb.eval.briannesbitt__carbon-2813.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:31:15,750 - INFO - Container sweb.eval.briannesbitt__carbon-2813.mini-v2-final-gpt-5-2-high removed.

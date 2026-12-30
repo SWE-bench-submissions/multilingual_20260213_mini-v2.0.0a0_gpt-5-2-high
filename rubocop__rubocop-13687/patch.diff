@@ -1,0 +1,39 @@
+diff --git a/lib/rubocop/cop/lint/safe_navigation_chain.rb b/lib/rubocop/cop/lint/safe_navigation_chain.rb
+index e9ad7ad2c..f6b55d161 100644
+--- a/lib/rubocop/cop/lint/safe_navigation_chain.rb
++++ b/lib/rubocop/cop/lint/safe_navigation_chain.rb
+@@ -97,12 +97,34 @@ module RuboCop
+         end
+ 
+         def require_parentheses?(send_node)
++          return false if send_node.parenthesized?
++
++          # When autocorrecting an infix operator call (`foo - 1`) into an
++          # explicit method call (`foo&. - 1`), the resulting expression becomes
++          # a command-style call without parentheses.
++          #
++          # In Ruby, such expressions are not allowed as hash/keyword argument
++          # values without additional parentheses:
++          #   foo(baz: bar&.- 1) # syntax error
++          #   foo(baz: (bar&.- 1)) # ok
++          return true if require_parentheses_for_hash_value?(send_node)
++
+           return false unless send_node.comparison_method?
+           return false unless (node = send_node.parent)
+ 
+           (node.respond_to?(:logical_operator?) && node.logical_operator?) ||
+             (node.respond_to?(:comparison_method?) && node.comparison_method?)
+         end
++
++        def require_parentheses_for_hash_value?(send_node)
++          return false unless send_node.receiver
++          return false unless send_node.operator_method?
++          return false unless send_node.loc.dot.nil?
++          return false unless send_node.arguments?
++
++          parent = send_node.parent
++          parent&.pair_type? && parent.value == send_node
++        end
+       end
+     end
+   end

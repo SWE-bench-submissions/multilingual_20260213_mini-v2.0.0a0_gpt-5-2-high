@@ -1,0 +1,36 @@
+diff --git a/compat/src/render.js b/compat/src/render.js
+index fa1544bb..92ac26d1 100644
+--- a/compat/src/render.js
++++ b/compat/src/render.js
+@@ -144,6 +144,8 @@ options.vnode = vnode => {
+ 				value = '';
+ 			} else if (/ondoubleclick/i.test(i)) {
+ 				i = 'ondblclick';
++			} else if (/^oninput$/i.test(i) && /^(textarea|input)$/i.test(type)) {
++				i = 'oninput';
+ 			} else if (
+ 				/^onchange(textarea|input)/i.test(i + type) &&
+ 				!onChangeInputType(props.type)
+@@ -161,7 +163,21 @@ options.vnode = vnode => {
+ 				value = undefined;
+ 			}
+ 
+-			normalizedProps[i] = value;
++			if (
++				normalizedProps[i] != null &&
++				typeof normalizedProps[i] === 'function' &&
++				typeof value === 'function' &&
++				i[0] === 'o' &&
++				i[1] === 'n'
++			) {
++				const existing = normalizedProps[i];
++				normalizedProps[i] = function() {
++					existing.apply(this, arguments);
++					return value.apply(this, arguments);
++				};
++			} else {
++				normalizedProps[i] = value;
++			}
+ 		}
+ 
+ 		// Add support for array select values: <select multiple value={[]} />

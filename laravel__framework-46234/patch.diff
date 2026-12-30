@@ -1,0 +1,80 @@
+diff --git a/src/Illuminate/Routing/UrlGenerator.php b/src/Illuminate/Routing/UrlGenerator.php
+index 105d17b658..a03006e05b 100755
+--- a/src/Illuminate/Routing/UrlGenerator.php
++++ b/src/Illuminate/Routing/UrlGenerator.php
+@@ -158,6 +158,10 @@ public function previous($fallback = false)
+ 
+         $url = $referrer ? $this->to($referrer) : $this->getPreviousUrlFromSession();
+ 
++        if ($url && $this->isCurrentUrl($url)) {
++            $url = null;
++        }
++
+         if ($url) {
+             return $url;
+         } elseif ($fallback) {
+@@ -167,6 +171,64 @@ public function previous($fallback = false)
+         return $this->to('/');
+     }
+ 
++    /**
++     * Determine if the given URL matches the current request.
++     *
++     * @param  string  $url
++     * @return bool
++     */
++    protected function isCurrentUrl($url)
++    {
++        return $this->normalizeUrl($this->to($url)) === $this->normalizeUrl(
++            $this->to($this->request->getRequestUri())
++        );
++    }
++
++    /**
++     * Normalize a URL to a comparable string.
++     *
++     * @param  string  $url
++     * @return string
++     */
++    protected function normalizeUrl($url)
++    {
++        $parts = parse_url($url);
++
++        if ($parts === false) {
++            return $url;
++        }
++
++        $scheme = $parts['scheme'] ?? null;
++        $host = $parts['host'] ?? null;
++        $port = isset($parts['port']) ? ':'.$parts['port'] : '';
++
++        $user = $parts['user'] ?? null;
++        $pass = $parts['pass'] ?? null;
++        $auth = $user ? $user.($pass ? ':'.$pass : '').'@' : '';
++
++        $path = $parts['path'] ?? '/';
++
++        if ($host !== null) {
++            $path = '/'.ltrim($path, '/');
++
++            if ($path !== '/') {
++                $path = rtrim($path, '/');
++            }
++        }
++
++        $query = isset($parts['query']) ? '?'.$parts['query'] : '';
++
++        if ($scheme && $host) {
++            return $scheme.'://'.$auth.$host.$port.$path.$query;
++        }
++
++        if ($scheme) {
++            return $scheme.':'.$path.$query;
++        }
++
++        return $path.$query;
++    }
++
+     /**
+      * Get the previous path info for the request.
+      *

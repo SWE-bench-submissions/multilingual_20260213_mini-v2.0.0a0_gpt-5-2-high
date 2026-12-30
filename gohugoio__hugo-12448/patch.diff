@@ -1,0 +1,24 @@
+diff --git a/watcher/batcher.go b/watcher/batcher.go
+index f88f820d2..8a9357ca3 100644
+--- a/watcher/batcher.go
++++ b/watcher/batcher.go
+@@ -68,8 +68,17 @@ OuterLoop:
+ 			if len(evs) == 0 {
+ 				continue
+ 			}
+-			b.Events <- evs
+-			evs = make([]fsnotify.Event, 0)
++			// Don't block the event collecting goroutine if the receiver is busy.
++			//
++			// The rebuild step in server mode may take a non-trivial amount of time.
++			// If we block here, the underlying file watcher event channel may fill up,
++			// leading to missed events.
++			select {
++			case b.Events <- evs:
++				evs = make([]fsnotify.Event, 0)
++			default:
++				// Keep collecting and try again on next tick.
++			}
+ 		case <-b.done:
+ 			break OuterLoop
+ 		}

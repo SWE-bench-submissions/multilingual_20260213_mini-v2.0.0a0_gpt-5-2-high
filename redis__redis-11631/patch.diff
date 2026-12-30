@@ -1,0 +1,29 @@
+diff --git a/src/util.c b/src/util.c
+index d094b3b55..fdf62e04a 100644
+--- a/src/util.c
++++ b/src/util.c
+@@ -707,8 +707,11 @@ int fixedpoint_d2string(char *dst, size_t dstlen, double dvalue, int fractional_
+     }
+     dst[integer_digits] = '.';
+     int size = integer_digits + 1 + fractional_digits;
+-    /* fill with 0 if required until fractional_digits */
+-    for (int i = integer_digits + 1; i < fractional_digits; i++) {
++    /* Pre-fill fractional digits with '0'. When the scaled integer has fewer
++     * digits than fractional_digits (e.g. 0.0001 with 4 digits), the loop
++     * below that writes the digits from the end would otherwise leave some
++     * bytes uninitialized. */
++    for (int i = integer_digits + 1; i < size; i++) {
+         dst[i] = '0';
+     }
+     int next = size - 1;
+@@ -1286,6 +1289,10 @@ static void test_fixedpoint_d2string(void) {
+     sz = fixedpoint_d2string(buf, sizeof buf, v, 4);
+     assert(sz == 6);
+     assert(!strcmp(buf, "0.0100"));
++    v = 0.0001;
++    sz = fixedpoint_d2string(buf, sizeof buf, v, 4);
++    assert(sz == 6);
++    assert(!strcmp(buf, "0.0001"));
+     sz = fixedpoint_d2string(buf, sizeof buf, v, 1);
+     assert(sz == 3);
+     assert(!strcmp(buf, "0.0"));

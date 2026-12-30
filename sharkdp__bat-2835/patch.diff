@@ -1,0 +1,142 @@
+diff --git a/src/printer.rs b/src/printer.rs
+index cb80edc4..978d777d 100644
+--- a/src/printer.rs
++++ b/src/printer.rs
+@@ -302,6 +302,79 @@ impl<'a> InteractivePrinter<'a> {
+         }
+     }
+ 
++
++    fn header_indent_width(&self) -> usize {
++        // This needs to match the displayed indentation produced by
++        // `print_header_component_indent`.
++        let grid_width = if self.config.style_components.grid() && self.panel_width > 0 {
++            2
++        } else {
++            0
++        };
++        self.panel_width + grid_width
++    }
++
++    fn push_wrapped_header_char(
++        segments: &mut Vec<(Option<Style>, String)>,
++        style: Option<Style>,
++        c: char,
++    ) {
++        if let Some((last_style, last_text)) = segments.last_mut() {
++            if *last_style == style {
++                last_text.push(c);
++                return;
++            }
++        }
++        segments.push((style, c.to_string()));
++    }
++
++    fn flush_wrapped_header_line(
++        &mut self,
++        handle: &mut OutputHandle,
++        segments: &mut Vec<(Option<Style>, String)>,
++    ) -> Result<()> {
++        self.print_header_component_indent(handle)?;
++
++        for (style, text) in segments.drain(..) {
++            match style {
++                Some(style) => write!(handle, "{}", style.paint(text))?,
++                None => write!(handle, "{}", text)?,
++            }
++        }
++
++        writeln!(handle)?;
++        Ok(())
++    }
++
++    fn print_wrapped_header_spans(
++        &mut self,
++        handle: &mut OutputHandle,
++        spans: &[(Option<Style>, &str)],
++    ) -> Result<()> {
++        let indent_width = self.header_indent_width();
++        let max_width = self.config.term_width.saturating_sub(indent_width).max(1);
++
++        let mut line_segments: Vec<(Option<Style>, String)> = Vec::new();
++        let mut current_width = 0usize;
++
++        for &(style, text) in spans {
++            for c in text.chars() {
++                let cw = c.width().unwrap_or(0);
++
++                if current_width > 0 && current_width + cw > max_width {
++                    self.flush_wrapped_header_line(handle, &mut line_segments)?;
++                    current_width = 0;
++                }
++
++                Self::push_wrapped_header_char(&mut line_segments, style, c);
++                current_width += cw;
++            }
++        }
++
++        self.flush_wrapped_header_line(handle, &mut line_segments)?;
++        Ok(())
++    }
++
+     fn preprocess(&self, text: &str, cursor: &mut usize) -> String {
+         if self.config.tab_width > 0 {
+             return expand_tabs(text, self.config.tab_width, cursor);
+@@ -377,30 +450,36 @@ impl<'a> Printer for InteractivePrinter<'a> {
+             }
+         }
+ 
+-        header_components.iter().try_for_each(|component| {
+-            self.print_header_component_indent(handle)?;
++        header_components.iter().try_for_each(|component| match component {
++            StyleComponent::HeaderFilename => {
++                let kind_prefix = description
++                    .kind()
++                    .map(|kind| format!("{}: ", kind))
++                    .unwrap_or_else(|| "".into());
+ 
+-            match component {
+-                StyleComponent::HeaderFilename => writeln!(
++                self.print_wrapped_header_spans(
+                     handle,
+-                    "{}{}{}",
+-                    description
+-                        .kind()
+-                        .map(|kind| format!("{}: ", kind))
+-                        .unwrap_or_else(|| "".into()),
+-                    self.colors.header_value.paint(description.title()),
+-                    mode
+-                ),
+-
+-                StyleComponent::HeaderFilesize => {
+-                    let bsize = metadata
+-                        .size
+-                        .map(|s| format!("{}", ByteSize(s)))
+-                        .unwrap_or_else(|| "-".into());
+-                    writeln!(handle, "Size: {}", self.colors.header_value.paint(bsize))
+-                }
+-                _ => Ok(()),
++                    &[
++                        (None, kind_prefix.as_str()),
++                        (Some(self.colors.header_value), description.title()),
++                        (None, mode),
++                    ],
++                )
+             }
++
++            StyleComponent::HeaderFilesize => {
++                let bsize = metadata
++                    .size
++                    .map(|s| format!("{}", ByteSize(s)))
++                    .unwrap_or_else(|| "-".into());
++
++                self.print_wrapped_header_spans(
++                    handle,
++                    &[(None, "Size: "), (Some(self.colors.header_value), bsize.as_str())],
++                )
++            }
++
++            _ => Ok(()),
+         })?;
+ 
+         if self.config.style_components.grid() {

@@ -1,0 +1,44 @@
+diff --git a/internal/configs/configschema/marks.go b/internal/configs/configschema/marks.go
+index 4a33fb1c3c..a8c58c4173 100644
+--- a/internal/configs/configschema/marks.go
++++ b/internal/configs/configschema/marks.go
+@@ -74,7 +74,20 @@ func (b *Block) ValueMarks(val cty.Value, path cty.Path) []cty.PathValueMarks {
+ 		switch blockS.Nesting {
+ 		case NestingSingle, NestingGroup:
+ 			pvm = append(pvm, blockS.Block.ValueMarks(blockV, blockPath)...)
+-		case NestingList, NestingMap, NestingSet:
++		case NestingSet:
++			// Sets are addressed in cty paths using an IndexStep where the key is the
++			// full element value. Once any nested value becomes marked (for example,
++			// due to a sensitive attribute), that element value becomes marked too and
++			// is no longer safe or stable to use as a path step key, nor to persist
++			// into state.
++			//
++			// For nested blocks with set semantics, we therefore conservatively mark
++			// the entire set value as sensitive.
++			pvm = append(pvm, cty.PathValueMarks{
++				Path:  blockPath,
++				Marks: cty.NewValueMarks(marks.Sensitive),
++			})
++		case NestingList, NestingMap:
+ 			for it := blockV.ElementIterator(); it.Next(); {
+ 				idx, blockEV := it.Element()
+ 				// Create a copy of the path, with this block instance's index
+@@ -100,6 +113,17 @@ func (o *Object) ValueMarks(val cty.Value, path cty.Path) []cty.PathValueMarks {
+ 		return pvm
+ 	}
+ 
++	if o.Nesting == NestingSet && o.ContainsSensitive() {
++		// Sets are not safe or stable to address at individual element/attribute
++		// granularity in cty.Path, because set element "indices" are the full
++		// element values. If any element contains sensitive attributes then we
++		// conservatively mark the whole set value as sensitive.
++		return []cty.PathValueMarks{{
++			Path:  path,
++			Marks: cty.NewValueMarks(marks.Sensitive),
++		}}
++	}
++
+ 	for name, attrS := range o.Attributes {
+ 		// Skip attributes which can never produce sensitive path value marks
+ 		if !attrS.Sensitive && (attrS.NestedType == nil || !attrS.NestedType.ContainsSensitive()) {

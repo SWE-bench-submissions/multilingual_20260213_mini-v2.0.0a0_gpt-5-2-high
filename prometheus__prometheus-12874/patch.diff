@@ -1,0 +1,16 @@
+diff --git a/tsdb/head_append.go b/tsdb/head_append.go
+index 901694375..40e1ca32a 100644
+--- a/tsdb/head_append.go
++++ b/tsdb/head_append.go
+@@ -1283,6 +1283,11 @@ func (s *memSeries) appendPreprocessor(t int64, e chunkenc.Encoding, o chunkOpts
+ 		c = s.cutNewHeadChunk(t, e, o.chunkRange)
+ 		chunkCreated = true
+ 	} else if len(c.chunk.Bytes()) > maxBytesPerXORChunk {
++		// If this is a duplicate/out-of-order sample, do not cut a new chunk.
++		// Cutting here would create overlapping chunks at the boundary timestamp.
++		if c.maxTime >= t {
++			return c, false, false
++		}
+ 		c = s.cutNewHeadChunk(t, e, o.chunkRange)
+ 		chunkCreated = true
+ 	}

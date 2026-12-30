@@ -1,0 +1,201 @@
+2026-02-12 17:47:39,947 - INFO - Creating container for tokio-rs__axum-734...
+2026-02-12 17:47:46,351 - INFO - Container for tokio-rs__axum-734 created: 25866e6c516fd40b79cd2985c93876fbc86376bfda0f48357aba122317bb7240
+2026-02-12 17:47:47,664 - INFO - Container for tokio-rs__axum-734 started: 25866e6c516fd40b79cd2985c93876fbc86376bfda0f48357aba122317bb7240
+2026-02-12 17:47:47,665 - INFO - Intermediate patch for tokio-rs__axum-734 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/tokio-rs__axum-734/patch.diff, now applying to container...
+2026-02-12 17:47:48,951 - INFO - >>>>> Applied Patch:
+Checking patch axum/src/routing/route.rs...
+Applied patch axum/src/routing/route.rs cleanly.
+
+2026-02-12 17:47:50,697 - INFO - Git diff before:
+diff --git a/axum/src/routing/route.rs b/axum/src/routing/route.rs
+index f3b4a168..e8332b5d 100644
+--- a/axum/src/routing/route.rs
++++ b/axum/src/routing/route.rs
+@@ -1,11 +1,13 @@
+ use crate::{
+-    body::{boxed, Body, Empty},
++    body::{boxed, Body},
+     response::Response,
+ };
+ use bytes::Bytes;
+ use http::{header, HeaderValue, Request};
++use http_body::{Body as _, SizeHint};
+ use pin_project_lite::pin_project;
+ use std::{
++    cell::Cell,
+     convert::Infallible,
+     fmt,
+     future::Future,
+@@ -97,6 +99,62 @@ impl<B, E> RouteFuture<B, E> {
+     }
+ }
+ 
++// Body used for `HEAD` responses.
++//
++// The response body must be empty for `HEAD` requests but the response headers
++// should be the same as for the corresponding `GET` request.
++//
++// By keeping the original `SizeHint` we allow downstream HTTP servers (such as
++// hyper) to compute the correct `Content-Length` header.
++#[derive(Debug, Clone)]
++struct HeadBody {
++    size_hint: SizeHint,
++    ended: Cell<bool>,
++}
++
++impl HeadBody {
++    fn new(size_hint: SizeHint) -> Self {
++        Self {
++            size_hint,
++            ended: Cell::new(false),
++        }
++    }
++}
++
++impl http_body::Body for HeadBody {
++    type Data = Bytes;
++    type Error = Infallible;
++
++    #[inline]
++    fn poll_data(
++        self: Pin<&mut Self>,
++        _cx: &mut Context<'_>,
++    ) -> Poll<Option<Result<Self::Data, Self::Error>>> {
++        let this = self.get_mut();
++        this.ended.set(true);
++        Poll::Ready(None)
++    }
++
++    #[inline]
++    fn poll_trailers(
++        self: Pin<&mut Self>,
++        _cx: &mut Context<'_>,
++    ) -> Poll<Result<Option<http::HeaderMap>, Self::Error>> {
++        Poll::Ready(Ok(None))
++    }
++
++    #[inline]
++    fn is_end_stream(&self) -> bool {
++        self.ended.get()
++    }
++
++    #[inline]
++    fn size_hint(&self) -> SizeHint {
++        self.size_hint.clone()
++    }
++}
++
++
+ impl<B, E> Future for RouteFuture<B, E> {
+     type Output = Result<Response, E>;
+ 
+@@ -108,7 +166,7 @@ impl<B, E> Future for RouteFuture<B, E> {
+         match self.project().future.poll(cx) {
+             Poll::Ready(Ok(res)) => {
+                 let mut res = if strip_body {
+-                    res.map(|_| boxed(Empty::new()))
++                    res.map(|body| boxed(HeadBody::new(body.size_hint())))
+                 } else {
+                     res
+                 };
+2026-02-12 17:47:50,697 - INFO - Eval script for tokio-rs__axum-734 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/tokio-rs__axum-734/eval.sh; copying to container...
+2026-02-12 17:48:58,201 - INFO - Test runtime: 67.46 seconds
+2026-02-12 17:48:58,203 - INFO - Test output for tokio-rs__axum-734 written to logs/run_evaluation/mini-v2-final-gpt-5-2-high/openai__gpt-5.2-2025-12-11/tokio-rs__axum-734/test_output.txt
+2026-02-12 17:48:58,249 - INFO - Git diff after:
+diff --git a/axum/src/routing/route.rs b/axum/src/routing/route.rs
+index f3b4a168..e8332b5d 100644
+--- a/axum/src/routing/route.rs
++++ b/axum/src/routing/route.rs
+@@ -1,11 +1,13 @@
+ use crate::{
+-    body::{boxed, Body, Empty},
++    body::{boxed, Body},
+     response::Response,
+ };
+ use bytes::Bytes;
+ use http::{header, HeaderValue, Request};
++use http_body::{Body as _, SizeHint};
+ use pin_project_lite::pin_project;
+ use std::{
++    cell::Cell,
+     convert::Infallible,
+     fmt,
+     future::Future,
+@@ -97,6 +99,62 @@ impl<B, E> RouteFuture<B, E> {
+     }
+ }
+ 
++// Body used for `HEAD` responses.
++//
++// The response body must be empty for `HEAD` requests but the response headers
++// should be the same as for the corresponding `GET` request.
++//
++// By keeping the original `SizeHint` we allow downstream HTTP servers (such as
++// hyper) to compute the correct `Content-Length` header.
++#[derive(Debug, Clone)]
++struct HeadBody {
++    size_hint: SizeHint,
++    ended: Cell<bool>,
++}
++
++impl HeadBody {
++    fn new(size_hint: SizeHint) -> Self {
++        Self {
++            size_hint,
++            ended: Cell::new(false),
++        }
++    }
++}
++
++impl http_body::Body for HeadBody {
++    type Data = Bytes;
++    type Error = Infallible;
++
++    #[inline]
++    fn poll_data(
++        self: Pin<&mut Self>,
++        _cx: &mut Context<'_>,
++    ) -> Poll<Option<Result<Self::Data, Self::Error>>> {
++        let this = self.get_mut();
++        this.ended.set(true);
++        Poll::Ready(None)
++    }
++
++    #[inline]
++    fn poll_trailers(
++        self: Pin<&mut Self>,
++        _cx: &mut Context<'_>,
++    ) -> Poll<Result<Option<http::HeaderMap>, Self::Error>> {
++        Poll::Ready(Ok(None))
++    }
++
++    #[inline]
++    fn is_end_stream(&self) -> bool {
++        self.ended.get()
++    }
++
++    #[inline]
++    fn size_hint(&self) -> SizeHint {
++        self.size_hint.clone()
++    }
++}
++
++
+ impl<B, E> Future for RouteFuture<B, E> {
+     type Output = Result<Response, E>;
+ 
+@@ -108,7 +166,7 @@ impl<B, E> Future for RouteFuture<B, E> {
+         match self.project().future.poll(cx) {
+             Poll::Ready(Ok(res)) => {
+                 let mut res = if strip_body {
+-                    res.map(|_| boxed(Empty::new()))
++                    res.map(|body| boxed(HeadBody::new(body.size_hint())))
+                 } else {
+                     res
+                 };
+2026-02-12 17:48:58,249 - INFO - Grading answer for tokio-rs__axum-734...
+2026-02-12 17:48:58,249 - INFO - report: {'tokio-rs__axum-734': {'patch_is_None': False, 'patch_exists': True, 'patch_successfully_applied': True, 'resolved': True, 'tests_status': {'FAIL_TO_PASS': {'success': ['routing::tests::head_content_length_through_hyper_server'], 'failure': []}, 'PASS_TO_PASS': {'success': ['routing::method_routing::tests::head_takes_precedence_over_get', 'routing::tests::head_content_length_through_hyper_server_that_hits_fallback'], 'failure': []}, 'FAIL_TO_FAIL': {'success': [], 'failure': []}, 'PASS_TO_FAIL': {'success': [], 'failure': []}}}}
+Result for tokio-rs__axum-734: resolved: True
+2026-02-12 17:48:58,250 - INFO - Attempting to stop container sweb.eval.tokio-rs__axum-734.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:49:17,244 - INFO - Attempting to remove container sweb.eval.tokio-rs__axum-734.mini-v2-final-gpt-5-2-high...
+2026-02-12 17:49:18,583 - INFO - Container sweb.eval.tokio-rs__axum-734.mini-v2-final-gpt-5-2-high removed.
